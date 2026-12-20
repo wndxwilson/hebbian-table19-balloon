@@ -19,6 +19,9 @@ WALL_X = WALL_NEAR + WALL_LENGTH / 2        # its middle; it stands at Y=0
 # Start above the empty side of the table. The default folded gripper straddles the wall.
 START_PAN = -math.radians(85)
 START_JOINTS = {"shoulder_pan": START_PAN, "shoulder_lift": -0.8, "elbow_flex": -0.3, "wrist_flex": 1.0}
+VIEWER_JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
+# Open approach pose sampled before a control pick, for the viewer before measurements arrive.
+VIEWER_PREVIEW = (-.670913, -.574277, .385199, 1.600536, -1.513712, .455456)
 
 GRIP_UP = 0.010                     # grip this far above the block's middle: any lower and the fingertips hit the table
 

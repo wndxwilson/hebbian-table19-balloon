@@ -60,6 +60,7 @@ sim = "python -m demos.cups.app"
 real = "python -m demos.cups.app --real"
 blocks = "python scripts/blocks.py"
 wall = "python -m demos.wall.harness"
+console = "python console/console.py"
 
 [feature.build.tasks]
 # The asset helpers in build_rua.sh use Python from the default environment.

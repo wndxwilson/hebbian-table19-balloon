@@ -78,6 +78,12 @@ if args.record:
         ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", "25",
          "-i", "-", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe+empty_moov", str(args.record)], stdin=subprocess.PIPE)
 ticks, last = 0, 0.0
+poses = None
+if os.environ.get("SIM_VIEWER_DATA") == "1" and hasattr(scene, "viewer_frame"):
+    try:
+        poses = (args.work / "poses.jsonl").open("w", buffering=1)
+    except OSError as error:
+        print(f"Viewer unavailable: {error}", file=sys.stderr)
 
 
 def hud(img):
@@ -96,7 +102,7 @@ def hud(img):
 
 
 def after_step():
-    global ticks, last
+    global ticks, last, poses
     scene.step(data.time - last)
     last = data.time
     cameras.serve_pending()
@@ -106,6 +112,12 @@ def after_step():
     except BlockingIOError:
         pass
     ticks += 1
+    if poses and ticks % 2 == 0:
+        try:
+            poses.write(json.dumps(scene.viewer_frame(), allow_nan=False) + "\n")
+        except (OSError, ValueError) as error:
+            print(f"Viewer stopped: {error}", file=sys.stderr)
+            poses = None
     if viewer and ticks % 2 == 0:
         if (args.work / "finished").exists():
             raise DemoFinished
@@ -149,6 +161,8 @@ except DemoFinished:
 except KeyboardInterrupt:
     pass
 finally:
+    if poses:
+        poses.close()
     if viewer:
         viewer.close()
     cameras.close()

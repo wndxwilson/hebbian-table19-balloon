@@ -57,7 +57,14 @@ class Scene:
         mujoco.mj_forward(model, data)
         self.model, self.data = model, data
         self.body, self.wall = model.body("block").id, model.geom("wall").id
+        self.joints = [model.joint(f"{arms[0]}_{name}").qposadr[0] for name in L.VIEWER_JOINTS]
         self.bumps = 0.0        # seconds that something has touched the wall
+
+    def viewer_frame(self):
+        """Measured radians and block transform for the spectator, in the same timestep."""
+        d = self.data
+        return dict(t=round(d.time, 5), joints=d.qpos[self.joints].round(6).tolist(),
+                    position=d.xpos[self.body].round(6).tolist(), quat=d.xquat[self.body].round(6).tolist())
 
     def step(self, dt):
         d = self.data

@@ -9,6 +9,7 @@
 import argparse
 import asyncio
 import json
+import os
 import signal
 import sys
 import time
@@ -195,5 +196,7 @@ if __name__ == "__main__":
             sys.exit(f"Gripper panel failed ({type(error).__name__}). Check the arm and connection.")
         sys.exit()
     with Sim("demos.wall", port=args.port, record=args.record, viewer=args.viewer) as sim:
+        if os.environ.get("WALL_REPORT_WORK") == "1":
+            print(f"SIM_WORK {sim.work}", flush=True)
         ok = asyncio.run(main(args, sim))
     sys.exit(not ok)

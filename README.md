@@ -21,6 +21,14 @@ pixi run --locked setup   # install the environments, build RUA and run the test
 pixi run blocks           # move the red block over the wall in MuJoCo
 ```
 
+## Sabotage console
+
+After setup, run `pixi run console --headless` and open [http://127.0.0.1:8801](http://127.0.0.1:8801).
+The first launch downloads the model and Three.js. Choose **Start sabotage run**, then
+**Break the gripper** once the button turns red. **Close-up** shows the jaws. **Top** shows
+the block’s path. Both follow the same local MuJoCo simulation. Omit `--headless` to use
+the separate desktop MuJoCo window.
+
 ## SO-101 viewer
 
 Install [Pixi](https://pixi.sh) and run these commands from the repository root.
