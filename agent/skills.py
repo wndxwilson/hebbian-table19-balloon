@@ -55,12 +55,20 @@ class Skills:
     # -- pick and place ------------------------------------------------------------------
     def pick_poses(self, block, goal):
         """Poses at the block and at the goal with one hand pitch for both, because a held block can't change pitch."""
+        labels = {True: "ok", False: "FAIL", None: "-"}
         for pitch in PITCHES[1:]:
             a, b = (grasp_box(self.ik, (x, y, L.SIZE / 2 + L.GRIP_UP), th, L.SIZE / 2, SIDE, L.PAN_X, L.CARRY, [pitch])
                     for x, y, th in (block, (*goal, L.facing(*goal))))
-            if (a and b and self.clear_path(a, OPEN) and self.clear_path(b, OPEN)
-                    and self.clear_path((a[2], a[0], b[0], b[2]), .3)):
+            pick = self.clear_path(a, OPEN) if a and b else None
+            place = self.clear_path(b, OPEN) if pick else None
+            carry = self.clear_path((a[2], a[0], b[0], b[2]), .3) if place else None
+            degrees = round(np.degrees(pitch))
+            print(f"pick_poses pitch={degrees} block={labels[bool(a)]} goal={labels[bool(b)]} "
+                  f"clear_pick={labels[pick]} clear_place={labels[place]} clear_carry={labels[carry]}", flush=True)
+            if carry:
+                print(f"pick_poses: chosen pitch={degrees}", flush=True)
                 return a, b
+        print("pick_poses: no pitch passed", flush=True)
         return None
 
     async def pick(self, poses):

@@ -23,19 +23,28 @@ def table_point(point, height):
     return camera.unproject(CAM, pixel, height)[:2]
 
 
-def confirm_scene(img, decision):
+def _within_tolerance(name, measured, expected, reject):
+    offset = np.linalg.norm(measured - expected)
+    if offset <= L.VISION_TOLERANCE:
+        return True
+    reject(f"{name} offset {offset * 1000:.1f} mm exceeds {L.VISION_TOLERANCE * 1000:g} mm")
+    return False
+
+
+def confirm_scene(img, decision, *, reject=print):
     """Refine the selected cube and check the fixed landmarks against the camera calibration."""
-    if None in (decision.block, decision.wall, decision.goal):
+    missing = [name for name in ("block", "wall", "goal") if getattr(decision, name) is None]
+    if missing:
+        reject(f"missing centre for {', '.join(missing)}")
         return None
-    wall = table_point(decision.wall, L.WALL_HEIGHT)
-    goal = table_point(decision.goal, 0)
-    if (np.linalg.norm(wall - L.WALL) > L.VISION_TOLERANCE or
-            np.linalg.norm(goal - L.GOAL) > L.VISION_TOLERANCE):
+    if not _within_tolerance("wall", table_point(decision.wall, L.WALL_HEIGHT), L.WALL, reject):
         return None
-    return find_block(img, table_point(decision.block, L.SIZE))
+    if not _within_tolerance("goal", table_point(decision.goal, 0), L.GOAL, reject):
+        return None
+    return find_block(img, table_point(decision.block, L.SIZE), reject=reject)
 
 
-def find_block(img, near=None):
+def find_block(img, near=None, *, reject=print):
     """Refine a vision detection to millimetres. Offline, search the whole frame."""
     h, s, v = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
     red = (((h < 9) | (h > 170)) & (s > 120) & (v > 45)).astype(np.uint8)
@@ -46,15 +55,18 @@ def find_block(img, near=None):
         red[(xx - u)**2 + (yy - v)**2 > radius**2] = 0
     n, labels, stats, _ = cv2.connectedComponentsWithStats(red)
     if n < 2:
+        reject("no red block visible" if near is None else "no red block near the reported centre")
         return None
     i = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     full = (camera.axes(CAM)[3] * L.SIZE / (CAM[0][2] - L.SIZE)) ** 2       # pixels of the top face
-    if not .75 * full < stats[i, cv2.CC_STAT_AREA] < 1.6 * full:
+    area = stats[i, cv2.CC_STAT_AREA]
+    if not .75 * full < area < 1.6 * full:
+        reject(f"red blob area {area} px² outside {.75 * full:.0f}–{1.6 * full:.0f} px²")
         return None
     blob = max(cv2.findContours((labels == i).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=len)
     (u, w), _, _ = cv2.minAreaRect(blob)
     x, y = camera.unproject(CAM, (u, w), L.SIZE)[:2]
-    if near is not None and np.linalg.norm(near - (x, y)) > L.VISION_TOLERANCE:
+    if near is not None and not _within_tolerance("block centre", near, (x, y), reject):
         return None
     corners = np.array([camera.unproject(CAM, c, L.SIZE)[:2] for c in cv2.boxPoints(cv2.minAreaRect(blob))])
     edge = corners[1] - corners[0]

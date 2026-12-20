@@ -15,6 +15,7 @@ ffmpeg = "*"
 hebbian-rua = { version = "==0.3.0", extras = ["openai"] }
 mujoco = ">=3.3"
 opencv-python-headless = ">=4.10,<5"   # 5.x has no ready-made package for macOS 14
+pytest = "*"
 
 # Only needed to build RUA's server from source. On a Mac the compiler is Apple's: run `xcode-select --install` once.
 [feature.build.dependencies]
@@ -50,6 +51,7 @@ libva = "*"
 [tasks]
 setup = { depends-on = [{ task = "build-rua", environment = "build" }] }
 check-runtime = "python -c 'import mujoco, so101.robot'"
+test = "python -m pytest -q tests demos/wall/test_control.py"
 normal = "python -m agent"
 failed = "python -m agent --failed"
 viewer = "python -m website.server"
