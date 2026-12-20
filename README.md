@@ -37,8 +37,8 @@ After setup, run `pixi run console --headless` in the repository root and open
 and Three.js. The side camera and the arm model follow the same local MuJoCo simulation.
 This demo uses a yellow block and needs no robot login or OpenAI key.
 
-From a second terminal start the control run. The button stays disabled while the arm
-moves the block to the green square.
+Select **Start control** to watch the arm move the block with sabotage disabled.
+When it finishes, select **Start sabotage**. You can also start each run from a second terminal.
 
 ```bash
 curl -X POST http://127.0.0.1:8801/api/start -H 'Content-Type: application/json' -d '{"mode":"control"}'

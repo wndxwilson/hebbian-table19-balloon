@@ -121,3 +121,17 @@ def test_desktop_mode_does_not_require_a_web_feed(tmp_path, monkeypatch):
     app.run.child.poll.return_value = None
     monkeypatch.setattr(Run, "phase", property(lambda self: "live"))
     assert app.status()["can_break"]
+
+
+def test_sim_ignores_live_viewer_robot_and_restores_it(tmp_path, monkeypatch):
+    from sim.start import Sim
+
+    monkeypatch.setenv("RUA_ROBOT", "cloud-arm")
+    monkeypatch.setenv("RUA_API_URL", "http://localhost")
+    monkeypatch.setattr("sim.start.signal.signal", Mock())
+    monkeypatch.setattr("sim.start.subprocess.Popen", Mock())
+    monkeypatch.setattr(Sim, "wait", lambda self, ready: None)
+    with Sim("demos.wall", work=tmp_path) as sim:
+        assert os.environ["RUA_API_URL"] == sim.url
+        assert "RUA_ROBOT" not in os.environ
+    assert os.environ["RUA_ROBOT"] == "cloud-arm"

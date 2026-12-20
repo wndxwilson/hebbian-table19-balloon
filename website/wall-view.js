@@ -88,6 +88,27 @@ function follow(run, stream, read, state, render) {
 
 export function startViewer(initialView, poll) {
   let state, run, place, pending, uncertain, confirmed
+  const launch = document.querySelector('#launch')
+  const message = launch.querySelector('span')
+  const starts = launch.querySelectorAll('button')
+  launch.onclick = async event => {
+    const mode = event.target.value
+    if (!mode || launch.hidden) return
+    for (const start of starts) start.disabled = true
+    message.textContent = 'Starting simulation…'
+    try {
+      const response = await fetch('/api/start', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode}),
+        signal:AbortSignal.timeout(5000)
+      })
+      if (!response.ok) throw Error()
+    } catch {
+      message.textContent = 'Start unconfirmed. Check run status.'
+    } finally {
+      for (const start of starts) start.disabled = false
+      poll()
+    }
+  }
   function render() {
     showStream(cameraState, 'image', run, state)
     showStream(armState, 'pose', run, state)
@@ -101,7 +122,7 @@ export function startViewer(initialView, poll) {
       state.phase !== 'live' || !current(run,'image') || !current(run,'pose')
     button.classList.toggle('confirmed', !!sent)
     label(button.querySelector('span'), sent ? 'Gripper disabled' : unknown ? 'Unconfirmed' :
-      sending ? 'Sending…' : 'SABOTAGE GRIPPER')
+      sending ? 'Sending…' : state?.mode === 'control' ? 'Control run' : 'SABOTAGE GRIPPER')
   }
   function connectPose() {
     if (run) follow(run, 'pose', r => readPose(r, place), () => state, render)
@@ -112,6 +133,12 @@ export function startViewer(initialView, poll) {
     }
   }
   function update(next) {
+    launch.hidden = !next || next.offline || !(next.phase === 'idle' || finished(next))
+    button.hidden = !launch.hidden
+    if (next?.phase !== state?.phase || next?.run_id !== state?.run_id) {
+      message.textContent = next?.phase === 'error' ? 'Simulation failed' :
+        next?.verdict ? 'Result: ' + next.verdict : 'Choose a simulation'
+    }
     state = next
     if (state?.run_id !== run?.id && (state?.run_id || run)) {
       run?.controller.abort()
