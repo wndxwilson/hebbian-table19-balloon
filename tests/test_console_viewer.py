@@ -1,7 +1,7 @@
 """The browser spectator follows one simulation, including across a page reload."""
 import json
 
-from console.console import Console, Run, table
+from website.console import Console, Run, table
 from demos.wall import layout
 
 

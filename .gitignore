@@ -7,3 +7,4 @@ third_party/
 site/
 .cache/
 console/scoreboard.json
+website/scoreboard.json
