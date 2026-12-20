@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SO-101 · Gripper control</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f5f6;color:#202329;font:16px/1.5 system-ui,sans-serif}
+main{max-width:530px;margin:6vh auto;padding:20px}
+header,article,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1{font-size:25px;letter-spacing:-.8px;margin:0}
+#mode{padding:4px 10px;border-radius:15px;background:#e0e4e8;font-size:14px}
+#mode.live{background:#fee0ca;color:#892f00}
+#robot{overflow-wrap:anywhere;margin:4px 0 20px;color:#505961}
+section{background:white;border:1px solid #d9dde1;border-radius:16px;padding:22px}
+strong{font-size:20px;text-transform:capitalize}
+output{font:600 21px ui-monospace,monospace}
+meter{width:100%;height:20px}
+p,label{font-size:14px}
+label{display:flex;align-items:start;gap:10px;padding:15px 0;border-top:1px solid #ddd}
+input{width:19px;height:19px;flex:none;margin:1px}
+button{border-radius:9px;background:white;border:1px solid #bec4ca;color:inherit;font:600 15px system-ui;min-height:47px;cursor:pointer;flex:1}
+#lock{background:#24292f;color:white;border-color:#24292f}
+button:disabled{opacity:.45;cursor:default}
+#stop{background:#b42318;color:white;width:100%;border:none;margin:18px 0 0}
+#warning{color:#982812}
+#warning:empty{display:none}
+small{display:block;margin:16px 0;color:#505961}
+</style>
+<main>
+  <header><h1>SO-101 gripper</h1><b id="mode">Connecting</b></header>
+  <div id="robot"></div>
+  <section>
+    <article><strong id="state" role="status">Waiting</strong><output id="opening">—</output></article>
+    <meter min="0" max="1" aria-label="Measured opening" hidden></meter>
+    <p id="detail">Waiting for fresh feedback.</p>
+    <p>Open the jaws, lock them, then try Close. Unlock to allow new commands. Only commands from this panel are filtered.</p>
+    <label><input type="checkbox" autocomplete="off">Jaws are empty, hands are clear and I can reach the power switch.</label>
+    <footer>
+      <button id="open" disabled>Open</button>
+      <button id="lock" disabled>Lock</button>
+      <button id="close" disabled>Close</button>
+    </footer>
+    <p id="warning" role="alert"></p>
+  </section>
+  <button id="stop">Stop session</button>
+  <small>Stop requests a halt and blocks further commands. If the robot does not stop, use the physical power switch. Closing this tab does not stop the session.</small>
+</main>
+<script>
+const $ = selector => document.querySelector(selector)
+let session, current, sending = false, version = 0
+function controls() {
+  const ready = !sending && current && ['free','locked'].includes(current.status)
+  const locked = current?.status === 'locked'
+  $('#open').disabled = $('#close').disabled = !ready || !$('input').checked
+  $('#lock').disabled = !ready || (!locked && (!$('input').checked || current.opening < .5))
+  $('#lock').textContent = locked ? 'Unlock' : 'Lock'
+}
+function display(data) {
+  session ??= data.session
+  if (session !== data.session) throw Error('Session changed. Reload to check the new robot.')
+  current = data
+  $('#mode').textContent = data.mode === 'live' ? 'Live hardware' : 'Simulation'
+  $('#mode').className = data.mode
+  $('#robot').textContent = data.robot
+  $('#state').textContent = data.status
+  $('meter').hidden = data.opening == null
+  $('meter').value = data.opening ?? 0
+  $('#opening').textContent = data.opening == null ? '—' : (data.opening*100).toFixed(1)+'% open'
+  $('#detail').textContent = data.detail || 'Waiting for feedback.'
+  controls()
+}
+async function request(path, id) {
+  const post = path !== '/status'
+  try {
+    const response = await fetch(path, {
+      method: post ? 'POST' : 'GET', cache:'no-store', signal:AbortSignal.timeout(3000),
+      headers: post ? {'X-Control':'gripper','X-Session':session || ''} : {}
+    })
+    const data = await response.json()
+    if (id !== version) return
+    if (!response.ok) throw Error(data.detail || 'Request rejected. Check the session.')
+    display(data)
+    if (post) $('#warning').textContent = ''
+  } catch (error) {
+    if (id !== version) return
+    current = null
+    $('input').checked = false
+    $('#state').textContent = 'Unverified'
+    $('#opening').textContent = '—'
+    $('meter').hidden = true
+    $('#detail').textContent = 'Check the robot before continuing.'
+    $('#warning').textContent = path === '/stop' ? 'Stop unconfirmed. Use the physical power switch.' : error.message
+    controls()
+  }
+}
+async function command(path) {
+  const id = ++version
+  sending = true
+  controls()
+  await request(path,id)
+  if (id === version) {
+    sending = false
+    controls()
+  }
+}
+$('input').onchange = controls
+$('#open').onclick = () => command('/open')
+$('#close').onclick = () => command('/close')
+$('#lock').onclick = () => command('/fault/gripper/'+(current.status === 'locked' ? 'unlock' : 'lock'))
+$('#stop').onclick = () => command('/stop')
+async function refresh() {
+  if (!sending) await request('/status',version)
+  setTimeout(refresh,400)
+}
+refresh()
+</script>
+</html>

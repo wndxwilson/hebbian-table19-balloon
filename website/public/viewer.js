@@ -113,6 +113,22 @@ let simulation = false
 let lastLive = false
 let span = 1.5
 let pose = [0, .0755, -1.275, 1.17, 2.936, .276]
+let locked = false
+function requestJaw(target) {
+  if (!simulation) return
+  if (!locked) pose[5] = target
+  const percent = value => (100*value).toFixed(1)+'%'
+  $('#result').textContent = 'Requested '+percent(target)+' · Actual '+percent(pose[5])+
+    (locked ? ' — Locked' : ' — Free')
+  draw()
+}
+function setLock(value) {
+  locked = value
+  $('#lockJaw').textContent = locked ? 'Unlock' : 'Lock'
+  $('#lockJaw').setAttribute('aria-pressed',locked)
+  $('#result').textContent = locked ? 'Locked at '+(100*pose[5]).toFixed(1)+'%. Try Close or Open.' :
+    'Try Open → Lock → Close. Unlock to move again.'
+}
 let tool
 function draw(tip) {
   joints.forEach(({child,axis,input,output}, i) => {
@@ -137,7 +153,9 @@ function setStatus(text,mode) {
   status.dataset.mode = mode
 }
 function mode(local) {
+  if (local !== simulation) setLock(false)
   simulation = local
+  $('#demo').hidden = !local
   $('#wrist').hidden = local
   clearFeed()
   lastLive = false
@@ -212,11 +230,18 @@ try {
     const input = joint.input = document.createElement('input')
     const output = joint.output = document.createElement('output')
     Object.assign(input,{type:'range',min:i===5?0:joint.min,max:i===5?1:joint.max,step:.001})
-    input.oninput = () => { pose[i] = input.valueAsNumber; draw() }
+    input.oninput = () => {
+      if (i === 5) return requestJaw(input.valueAsNumber)
+      pose[i] = input.valueAsNumber
+      draw()
+    }
     label.append(output,input)
     $('#joints').append(label)
   })
   $('#sim').onclick = () => mode(true)
+  $('#openJaw').onclick = () => requestJaw(1)
+  $('#closeJaw').onclick = () => requestJaw(0)
+  $('#lockJaw').onclick = () => setLock(!locked)
   $('#live').onclick = () => mode(false)
   mode(false)
   cameraLoop()

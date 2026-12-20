@@ -40,6 +40,12 @@ aside{padding:22px} #status{left:10px;top:12px;font-size:12px;padding:9px}
 small{bottom:10px}
 }
 #wrist{margin-bottom:22px}
+#demo{margin-bottom:22px;border-bottom:1px solid #e0e1e3;padding-bottom:18px;font-size:14px}
+#demo h2{margin-bottom:12px}
+.actions{display:flex;gap:6px}
+.actions button{flex:1;padding:0 6px;border:1px solid #dadde0}
+#result{line-height:1.6;font-variant-numeric:tabular-nums;margin:10px 0}
+#demo a{color:#365777}
 #wrist h2{margin-bottom:12px}
 #feed{position:relative;width:100%;height:auto;aspect-ratio:4/3;background:#181c20;padding:0;overflow:hidden;cursor:zoom-in}
 #feed img{width:100%;height:100%;position:absolute;inset:0;object-fit:contain}

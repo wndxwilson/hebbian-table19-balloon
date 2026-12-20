@@ -3,10 +3,13 @@
     pixi run wall                       nothing goes wrong
     pixi run wall --break-at lift       the gripper motor dies during the lift
     pixi run wall --break-at lift --record out/wall.mp4
+    pixi run wall --sim-gripper          supervised gripper panel, simulator only
+    pixi run wall --live-gripper ROBOT_ID    recorded Cloud session, manual enable
 """
 import argparse
 import asyncio
 import json
+import signal
 import sys
 import time
 from pathlib import Path
@@ -15,7 +18,7 @@ import cv2
 
 from sim.link import SimLink
 from sim.start import Sim
-from so101.robot import Interrupted, MotionFailed, Rua
+from so101.robot import Interrupted, MotionFailed, Rua, live_gripper
 
 from . import layout as L
 from .eyes import find_block
@@ -146,15 +149,51 @@ async def main(args, sim):
     return good and inside
 
 
+async def gripper_panel(args, sim=None):
+    from .control import serve_page
+
+    loop = asyncio.get_running_loop()
+    done = asyncio.Event()
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        loop.add_signal_handler(sig, done.set)
+    connection = Rua(sim.arms) if sim else live_gripper(args.live_gripper)
+    async with connection as owner:
+        robot = owner.robots[0] if sim else owner
+        server = serve_page(loop, robot, "simulation" if sim else "live", args.live_gripper or robot.name)
+        try:
+            await done.wait()
+        finally:
+            await server.close()
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--break-at", choices=STAGES, help="kill the gripper motor at this stage; the arm is not told")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--break-at", choices=STAGES, help="kill the gripper motor at this stage; the arm is not told")
+    mode.add_argument("--live-gripper", metavar="ROBOT_ID", help="supervised gripper only, manually enabled Cloud arm")
+    mode.add_argument("--sim-gripper", action="store_true", help="supervised gripper only, simulated arm")
     ap.add_argument("--delay", type=float, default=.3, help="seconds after the stage begins")
     ap.add_argument("--port", type=int, default=8792)
     ap.add_argument("--viewer", action=argparse.BooleanOptionalAction, help="show the live MuJoCo window")
     ap.add_argument("--picture", type=Path, help="save the initial view and a _final picture after the transfer")
     ap.add_argument("--record", type=Path)
     args = ap.parse_args()
+    if args.live_gripper is not None or args.sim_gripper:
+        try:
+            if args.live_gripper is not None:
+                if not args.live_gripper.strip() or args.record:
+                    ap.error("Provide a robot ID. --record is for simulation only.")
+                asyncio.run(gripper_panel(args))
+            else:
+                with Sim("demos.wall", port=args.port, record=args.record, viewer=args.viewer) as sim:
+                    asyncio.run(gripper_panel(args, sim))
+        except KeyboardInterrupt:
+            pass
+        except MotionFailed as error:
+            sys.exit(str(error))
+        except Exception as error:
+            sys.exit(f"Gripper panel failed ({type(error).__name__}). Check the arm and connection.")
+        sys.exit()
     with Sim("demos.wall", port=args.port, record=args.record, viewer=args.viewer) as sim:
         ok = asyncio.run(main(args, sim))
     sys.exit(not ok)

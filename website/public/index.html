@@ -28,11 +28,23 @@
       <svg width="20" height="20" viewBox="0 0 24 24" stroke="white" fill="none" stroke-width="2"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
     </button>
   </div>
+  <div id="demo" hidden>
+    <h2>Gripper lock <span>Simulation only</span></h2>
+    <div class="actions">
+      <button id="openJaw">Open</button>
+      <button id="lockJaw" aria-pressed="false">Lock</button>
+      <button id="closeJaw">Close</button>
+    </div>
+    <p id="result" role="status"></p>
+    <a href="gripper-lock.html" target="_blank" rel="noopener">Trace the sample command ↗</a>
+  </div>
   <h2>Joint angles</h2>
   <div id="joints"></div>
   <h2>Tool position <span>mm</span></h2>
   <div id="xyz"></div>
   <p id="source">RUA Cloud · Read only</p>
+  <a href="http://127.0.0.1:8192/" target="_blank" rel="noopener noreferrer">Open gripper control panel ↗</a>
+  <p>Requires a separate gripper session on port 8192.</p>
 </aside>
 </main>
 <script type="module" src="viewer.js"></script>

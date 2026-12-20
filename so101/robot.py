@@ -1,6 +1,7 @@
 """The only file that talks to RUA. Same calls for the simulated and the real arm."""
 import asyncio
 import time
+from contextlib import asynccontextmanager
 
 import cv2
 import numpy as np
@@ -85,6 +86,7 @@ class Robot:
         self.halt = asyncio.Event()         # stop this instant, whatever the arm is doing
         self.reason = ""
         self.q = None           # last commanded joints
+        self.locked_opening: float | None = None   # RUA fraction, never radians
 
     async def enable(self):
         for _ in range(100):        # the arm reports its joints a moment after the server starts
@@ -107,6 +109,25 @@ class Robot:
     async def opening(self):
         return (await self.arm.state()).gripper_opening * GRIPPER_SPAN
 
+    async def gripper_feedback(self, *, running=False):
+        """Read the supervised panel's sensors without enabling the arm."""
+        async with asyncio.timeout(1):
+            state = await self.arm.state()
+        if state.interlocks or state.fault or state.active_trip:
+            raise MotionFailed("Arm fault or interlock.")
+        if not (state.mode == ArmMode.holding or running and state.mode == ArmMode.moving):
+            raise MotionFailed("Enable the arm manually and wait for holding mode.")
+        if not running and state.active_command is not None:
+            raise MotionFailed("Another command is active.")
+        stamp = state.sampled_unix_nano
+        if stamp is None or not -250_000_000 <= time.time_ns() - int(stamp.root) <= 1_000_000_000:
+            raise MotionFailed("Stale or missing feedback. Check the connection and clocks.")
+        jaw = state.gripper_opening
+        joints = np.asarray(state.measured_joints)
+        if jaw is None or not 0 <= jaw <= 1 or joints.shape != (5,) or not np.isfinite(joints).all():
+            raise MotionFailed("Invalid arm or gripper reading.")
+        return int(stamp.root), jaw, joints, state.revision
+
     def request_interrupt(self, reason, now=False):
         self.reason = reason
         self.interrupt.set()
@@ -117,29 +138,37 @@ class Robot:
         self.interrupt.clear()
         self.halt.clear()
 
-    async def _run(self, steps, purpose, protected):
+    async def _run(self, steps, purpose, protected, **options):
         """Run a job. An interrupt brakes the arm and raises; a protected job only yields to a halt."""
         alarm = self.halt if protected else self.interrupt
         if alarm.is_set():
             raise Interrupted(self.reason)
         try:
-            run = await self.arm.start_job(steps, purpose=purpose)
+            run = await self.arm.start_job(steps, purpose=purpose, **options)
         except Exception as error:      # refused outright, for example because the arm has lost power
             raise MotionFailed(f"{purpose}: {error}") from error
         done, rang = asyncio.ensure_future(run.wait()), asyncio.ensure_future(alarm.wait())
-        await asyncio.wait({done, rang}, return_when=asyncio.FIRST_COMPLETED)
-        rang.cancel()
-        if not done.done():
-            await self.arm.stop()
-            await done
-            self.q = await self.joints()
-            raise Interrupted(self.reason)
-        return (await done).phase
+        try:
+            await asyncio.wait({done, rang}, return_when=asyncio.FIRST_COMPLETED)
+            if not done.done():
+                await self.arm.stop()
+                await done
+                self.q = await self.joints()
+                raise Interrupted(self.reason)
+            return (await done).phase
+        finally:
+            rang.cancel()
+            done.cancel()
+
+    def _jaw_target(self, radians):
+        if self.locked_opening is not None:
+            return self.locked_opening
+        return float(radians / GRIPPER_SPAN)
 
     async def move(self, *path, speed=1.2, purpose="move", protected=False, jaws=None, accel=None):
         """Pass through joint configurations and settle at the last one, moving the jaws on the way if asked."""
         goal = lambda q: JobJointsGoal(joints=[float(x) for x in q])
-        grip = None if jaws is None else float(jaws / GRIPPER_SPAN)
+        grip = None if jaws is None else self._jaw_target(jaws)
         # RUA passes through a waypoint without stopping only if the path doesn't turn back on itself there
         steps, through, before = [], [], self.q
         for i, q in enumerate(path):
@@ -163,16 +192,19 @@ class Robot:
         if np.abs(error[:4]).max() > 0.004:
             await self.move(np.asarray(q) + error, speed=speed, purpose=purpose, protected=True)
 
-    async def gripper(self, radians, protected=True):
+    async def gripper(self, radians, protected=True, *, speed=2.5, revision=None):
         """Open or close. Stopping short on a cup is expected, so the result is not an error."""
-        await self._run([JobGripper(gripper_opening=float(np.clip(radians / GRIPPER_SPAN, 0, 1)), max_joint_speed=2.5)],
-                        "gripper", protected)
+        step = JobGripper(gripper_opening=float(np.clip(self._jaw_target(radians), 0, 1)), max_joint_speed=speed)
+        options = {} if revision is None else {"expected_revision": revision}
+        phase = await self._run([step], "gripper", protected, **options)
+        if revision is not None and not isinstance(phase, JobRunCompleted):
+            raise MotionFailed("Gripper job did not complete.")
 
     async def stop(self):
-        await self.arm.stop()
+        return await self.arm.stop()
 
 
-def cloud_reader():
+def cloud_reader(robot_id=None):
     """Create a Cloud client without joining a control session or enabling motors."""
     import json
     import os
@@ -181,7 +213,23 @@ def cloud_reader():
     url = "https://api.hebbianrobotics.com"
     token = os.getenv("RUA_API_TOKEN") or json.loads(subprocess.check_output(
         ["rua", "auth", "token", "--api-url", url], timeout=10))["access_token"]
-    return RuaClient(url, bearer_token=token)
+    return RuaClient(url, robot=robot_id, bearer_token=token)
+
+
+@asynccontextmanager
+async def live_gripper(robot_id):
+    """Join a recorded session only on the named robot. A person owns motor power."""
+    async with cloud_reader(robot_id) as client, client.session("wall-gripper", record=True) as session:
+        if not session.recording or session.robot_id != robot_id:
+            raise MotionFailed("Expected a recorded session on the selected robot ID.")
+        robot = Robot(client.arm(await client.resolve_arm_name()))
+        await robot.gripper_feedback()
+        try:
+            yield robot
+        finally:
+            async with asyncio.timeout(3):
+                if not (await robot.stop()).completed:
+                    raise MotionFailed("Stop unconfirmed. Use the power switch.")
 
 
 async def observe_arm(client):
