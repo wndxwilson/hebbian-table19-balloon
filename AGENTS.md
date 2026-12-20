@@ -23,6 +23,7 @@ Deadlines: feature freeze 15:00, film 16:00, submit 17:00. After 15:00, fixes on
 | --- | --- |
 | `so101/` | the arm, shared by every demo. `robot.py` is the only file that talks to RUA |
 | `sim/` | the MuJoCo simulator, shared by every demo |
+| `website/` | Three.js SO-101 viewer. `public/viewer.js` controls the camera and local pose. `server.py` serves the latest measured pose at `GET /state` |
 | `demos/wall/` | today's demo: over the wall, or around it |
 | `demos/blocks/` | 18 blocks to pick from |
 | `demos/cups/` | the finished cup demo |
@@ -30,6 +31,10 @@ Deadlines: feature freeze 15:00, film 16:00, submit 17:00. After 15:00, fixes on
 | `third_party/`, `out/`, `.env` | local only, never committed |
 
 `so101/` and `sim/` must not import from `demos/`. Demos must not import from each other.
+
+Keep the viewer read-only. Use `observe_arm(client)` and `wrist_frames(client)` in `so101/robot.py` for Cloud feedback.
+Never enter the `Rua` context from the viewer. It enables the motors on entry and stops them on exit.
+Simulation sliders change only the browser model. Keep Cloud credentials on the server.
 
 ## Stack
 
@@ -44,6 +49,7 @@ Settings go in `pixi.toml`, keys in `.env`.
 | Check | Command |
 | --- | --- |
 | Unit tests | `pixi run test` |
+| SO-101 viewer | `pixi run viewer` ([quick setup](README.md#so-101-viewer)) |
 | Over the wall; add `--break-at lift` to kill the gripper | `pixi run wall` |
 | Pick one block | `pixi run blocks` |
 | Build a cup pyramid and score it | `pixi run trial` |

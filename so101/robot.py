@@ -170,3 +170,39 @@ class Robot:
 
     async def stop(self):
         await self.arm.stop()
+
+
+def cloud_reader():
+    """Create a Cloud client without joining a control session or enabling motors."""
+    import json
+    import os
+    import subprocess
+
+    url = "https://api.hebbianrobotics.com"
+    token = os.getenv("RUA_API_TOKEN") or json.loads(subprocess.check_output(
+        ["rua", "auth", "token", "--api-url", url], timeout=10))["access_token"]
+    return RuaClient(url, bearer_token=token)
+
+
+async def observe_arm(client):
+    name = await client.resolve_arm_name()
+    last = None
+    while True:
+        cursor = client.change_stamp()
+        state = await client.state()
+        arm = next(a for a in state.arms if a.arm == name)
+        if arm.sampled_unix_nano is not None and arm.sampled_unix_nano != last:
+            last = arm.sampled_unix_nano
+            yield arm
+        await asyncio.wait_for(client.wait_for_change(cursor), 10)
+
+
+async def wrist_frames(client):
+    names = [name for name in await client.camera_names() if "wrist" in name.lower()]
+    if len(names) != 1:
+        raise RuntimeError("Expected one wrist camera")
+    while True:
+        image = await client.camera_jpeg(names[0])
+        if image.captured_at_unix_ns is not None and time.time_ns() - image.captured_at_unix_ns > 3_000_000_000:
+            raise TimeoutError("Stale wrist frame")
+        yield image.jpeg

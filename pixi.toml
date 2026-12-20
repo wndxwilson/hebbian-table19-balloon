@@ -52,6 +52,7 @@ libva = "*"
 
 [tasks]
 test = "python -m pytest -q tests"
+viewer = "python -m website.server"
 trial = "python -m demos.cups.trials"
 sim = "python -m demos.cups.app"
 real = "python -m demos.cups.app --real"
