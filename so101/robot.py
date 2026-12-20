@@ -233,7 +233,8 @@ async def live_gripper(robot_id):
 
 
 async def observe_arm(client):
-    name = await client.resolve_arm_name()
+    names = [arm.arm for arm in (await client.state()).arms]
+    name = "left" if "left" in names else names[0]
     last = None
     while True:
         cursor = client.change_stamp()
@@ -245,12 +246,14 @@ async def observe_arm(client):
         await asyncio.wait_for(client.wait_for_change(cursor), 10)
 
 
-async def wrist_frames(client):
-    names = [name for name in await client.camera_names() if "wrist" in name.lower()]
-    if len(names) != 1:
-        raise RuntimeError("Expected one wrist camera")
-    while True:
-        image = await client.camera_jpeg(names[0])
-        if image.captured_at_unix_ns is not None and time.time_ns() - image.captured_at_unix_ns > 3_000_000_000:
-            raise TimeoutError("Stale wrist frame")
-        yield image.jpeg
+async def camera_names(client):
+    return await client.camera_names()
+
+
+async def camera_frame(client, name):
+    """Read one recent frame without entering a motor control session."""
+    image = await client.camera_jpeg(name)
+    stamp = image.captured_at_unix_ns
+    if stamp is None or abs(time.time_ns() - stamp) > 3_000_000_000:
+        raise TimeoutError("Stale camera frame")
+    return image.jpeg, stamp / 1_000_000_000

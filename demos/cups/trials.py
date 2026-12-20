@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from sim.link import SimLink
-from sim.start import Sim
+from sim.start import Sim, add_viewer_argument
 from so101.ik import ArmIK
 from so101.model import arm_model
 from so101.robot import Robot, Rua
@@ -33,6 +33,7 @@ ap.add_argument("--alone", action="store_true", help="nobody answers when the ro
 ap.add_argument("--stops", type=int, default=0, help="press Stop this many times at random moments, then Resume")
 ap.add_argument("--limit", type=float, default=240)
 ap.add_argument("--record", type=Path)
+add_viewer_argument(ap)
 args = ap.parse_args()
 
 
@@ -190,7 +191,7 @@ async def main(sim):
     return report["success"]
 
 
-with Sim("demos.cups", port=args.port, record=args.record, arms=args.arms) as sim:
+with Sim("demos.cups", port=args.port, record=args.record, arms=args.arms, viewer=args.viewer) as sim:
     print("logs in", sim.work, flush=True)
     good = asyncio.run(main(sim))
 sys.exit(not good)

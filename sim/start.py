@@ -1,4 +1,5 @@
 """Starts RUA's server with simulated arms and one demo's table, and stops both together."""
+import argparse
 import ctypes
 import json
 import os
@@ -17,6 +18,12 @@ SERVER = ROOT / "third_party/rua/target/release/hebbian-rua-server"
 PROFILES = {1: "arm.toml", 2: "pair.toml"}     # in sim/: RUA simulator defaults plus the soft gripper and wrist camera
 
 
+def add_viewer_argument(parser):
+    desktop = sys.platform == "darwin" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    parser.add_argument("--viewer", "--mujoco", action=argparse.BooleanOptionalAction, default=desktop,
+                        help="show the MuJoCo window (on by default on desktops). Use --no-viewer to run offscreen")
+
+
 def die_with_parent():
     """Linux only: end this child even if the program that started it is killed outright."""
     if sys.platform == "linux":
@@ -24,9 +31,10 @@ def die_with_parent():
 
 
 class Sim:
-    def __init__(self, demo, port=8792, record=None, work=None, arms=1, viewer=False):
+    def __init__(self, demo, port=8792, record=None, work=None, arms=1, viewer=False, initial=None):
         self.arms = ARMS[arms]
         self.viewer = viewer
+        self.initial = initial
         self.demo, self.port, self.record = demo, port, record
         # in /tmp because macOS refuses socket paths over 104 characters, and its own temporary folder is long
         self.work = Path(work or tempfile.mkdtemp(prefix="sim-", dir="/tmp"))
@@ -51,6 +59,8 @@ class Sim:
         # On macOS mjpython keeps the main thread available for the native window.
         python = Path(sys.executable).with_name("mjpython") if self.viewer and sys.platform == "darwin" else sys.executable
         command = [python, ROOT / "sim/run.py", self.work, "--demo", self.demo]
+        if self.initial:
+            command += ["--initial", json.dumps(self.initial)]
         if self.viewer:
             command.append("--viewer")
         if self.record:

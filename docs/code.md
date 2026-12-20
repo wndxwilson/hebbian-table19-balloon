@@ -5,6 +5,19 @@ icon: lucide/folder-tree
 # Code
 
 ```text
+config.toml    wall demo settings for both runs
+agent/         one controller for the normal and failed runs
+  __main__.py    launch the simulator and score the result
+  orchestrator.py  observe, decide, execute and check the goal
+  decision.py    send synchronized overhead and wrist images to OpenAI and parse a skill choice
+  live.py        assess two physical camera images without controlling the arm
+  preview.py     switch the live MuJoCo camera
+  eyes.py        check image locations and refine the cube centre
+  planner.py     translate a skill to a target and plan local fallback routes
+  skills.py      pick, carry, let go, push
+  monitor.py     check jaw readings and watch for slips
+  layout.py      validate measurements and convert to metres and radians
+  scene.py       build the table and apply the optional motor lock
 so101/         the arm, shared by every demo
   robot.py       move, grip, stop, read joints, take a picture (the only file that talks to RUA)
   ik.py          hand position to joint angles
@@ -16,18 +29,6 @@ sim/           the simulator, shared by every demo
   link.py        resets, and true positions for scoring
   arm.toml       one simulated arm
   pair.toml      two simulated arms, 60 cm apart
-demos/wall/    today's demo: lift over the wall, or push around it
-  layout.py      block, wall, goal and cameras
-  scene.py       the simulated table, and how to break a motor
-  eyes.py        finds the block in the picture
-  planner.py     which skill, and which way around the wall
-  skills.py      pick, carry, let go, push
-  monitor.py     notices a dead gripper from the jaw readings
-  harness.py     the main loop
-demos/blocks/  18 blocks to pick from
-  layout.py      block size and starting places
-  scene.py       the simulated table
-  pick.py        picks up one block
 demos/cups/    the cup demo
   layout.py      every measurement
   eyes.py        finds cups in the picture
@@ -39,7 +40,10 @@ demos/cups/    the cup demo
   scene.py       the simulated table
   trials.py      scored test builds
 scripts/       build_rua.sh, load_keys.sh
-tests/         unit tests
+website/       camera dashboard and 3D arm viewer
+  server.py      serve the site and read RUA Cloud feedback
+  usb.py         capture the cropped Mac USB camera view for Arm 1
+  monitor.py     publish the latest simulated frames and decisions
 ```
 
 ## Add a demo

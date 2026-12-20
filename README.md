@@ -1,25 +1,34 @@
 # Table 19: a robot arm that finds another way
 
-An SO-101 arm loses its grip partway through a job, notices, and finishes another way.
+Move the red cube to the green square. OpenAI sees the overhead and active wrist cameras and chooses one skill at a time.
+RUA runs the checked motion in MuJoCo. Both scenarios use the same controller.
 Built at the Physical AI Hackathon (Hebbian Robotics × OpenAI), 20/12/2026.
 
-![18 blocks on the simulated table](docs/images/blocks.png)
+## Run the wall demo
 
-| Demo | Status, in the simulator |
+Install [Pixi](https://pixi.sh). On an Apple Silicon Mac use macOS 14 or newer and run
+`xcode-select --install` once. From the repository root, run `pixi run --locked setup`
+once. Set `OPENAI_API_KEY` in the local, ignored `.env` file.
+
+| Command | Simulation |
 | --- | --- |
-| **Wall** `demos/wall`: lift a block over a wall; if the gripper dies, push it around | lifting over and noticing the failure work; pushing is in progress |
-| **Cups** `demos/cups`: two arms build a pyramid and rebuild it when knocked ([video](media/two_arms.mp4)) | works |
-| **Blocks** `demos/blocks`: 18 blocks to pick from | picking works |
+| `pixi run normal` | Healthy gripper. Pick up the cube, lift it over the wall and release it. |
+| `pixi run failed` | Configured motor locked from startup. With the default gripper fault, push around the wall. |
 
-## Start
+Both runs require OpenAI by default. Set `mode = "auto"` under `[agent]` to allow offline fallback.
+Both commands serve the [three-camera dashboard](http://127.0.0.1:8191/cameras).
+In MuJoCo press **O** for overhead or **V** for the active wrist. Press the same key again to orbit.
+Close the MuJoCo window between runs. Use `--no-viewer` to run offscreen.
 
-Follow the [setup guide](docs/quickstart.md) for Linux or Apple Silicon Macs.
-Once you have [Pixi](https://pixi.sh), run these commands from the repository root.
+Edit [config.toml](config.toml) and restart to change the working arm, failed motor, cube,
+power bank, goal, home pose or agent settings. See [wall setup](docs/wall.md) and the [code map](docs/code.md).
 
-```bash
-pixi run --locked setup   # install the environments, build RUA and run the tests
-pixi run blocks           # move the red block over the wall in MuJoCo
-```
+Both commands start [agent/__main__.py](agent/__main__.py).
+[orchestrator.py](agent/orchestrator.py) runs the control loop,
+[decision.py](agent/decision.py) asks OpenAI for a skill and
+[skills.py](agent/skills.py) executes the motion through RUA.
+
+See the [quickstart](docs/quickstart.md) for other commands, including the [cup demo](media/two_arms.mp4).
 
 ## Sabotage console
 
@@ -31,22 +40,22 @@ the separate desktop MuJoCo window.
 
 ## SO-101 viewer
 
-Install [Pixi](https://pixi.sh) and run these commands from the repository root.
-The viewer skips the local RUA server build. The first launch downloads Three.js and the arm model.
+To keep the dashboard open between runs, start it in a second terminal before launching the demo.
 
 ```bash
 pixi run rua auth login  # Skip if already signed in or only trying Simulation
 pixi run viewer
 ```
 
-Open [http://127.0.0.1:8191](http://127.0.0.1:8191) in a WebGL-enabled browser.
-Drag to orbit, scroll to zoom, or select **Side** or **Top**. Press Ctrl+C in the terminal to stop.
-In **Live**, click the wrist feed to expand it. Press Esc to exit fullscreen. Simulation pauses the feed.
+Open [http://127.0.0.1:8191](http://127.0.0.1:8191). Click a camera to expand it. Press Esc to exit fullscreen.
 
-| Mode | What you control |
+| Mode | What you see |
 | --- | --- |
-| **Live** | Move the camera while the model follows the physical arm. If feedback stops, the pose freezes. |
-| **Simulation** | Move five joints and the gripper with sliders. Only the on-screen model moves. |
+| **Simulation** | Both simulated wrists, overhead, agent decisions and the latest OpenAI input pair |
+| [**Live**](http://127.0.0.1:8191/cameras?mode=live) | Check the Arm 1 wrist and USB overhead views. Once all six checks are green, **Start** requests one OpenAI assessment without moving the arm. |
+| **Arm viewer** | 3D pose and joint sliders in Simulation, or read-only physical feedback in Live |
+
+The 3D viewer downloads Three.js and the arm model on first use. See [camera setup](docs/wall.md#camera-view).
 
 If your account has multiple robots, run `pixi run rua arms robots` to find the ID.
 Replace `ROBOT_ID` in `RUA_ROBOT=ROBOT_ID pixi run viewer` to start the viewer for that robot.

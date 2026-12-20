@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from sim.link import SimLink
-from sim.start import Sim
+from sim.start import Sim, add_viewer_argument
 from so101.model import arm_model
 from so101.robot import ARMS, Rua
 
@@ -121,13 +121,14 @@ def main():
     ap.add_argument("--port", type=int, default=8792)
     ap.add_argument("--page-port", type=int, default=8800)
     ap.add_argument("--record", type=Path)
+    add_viewer_argument(ap)
     args = ap.parse_args()
     args.arms = args.arms or (1 if args.real else 2)
     if args.real:
         start = contextlib.nullcontext()
     else:
-        start = Sim("demos.cups", port=args.port, record=args.record, arms=args.arms)
-    with start as sim, contextlib.suppress(KeyboardInterrupt):
+        start = Sim("demos.cups", port=args.port, record=args.record, arms=args.arms, viewer=args.viewer)
+    with contextlib.suppress(KeyboardInterrupt), start as sim:
         asyncio.run(run(args, sim))
 
 

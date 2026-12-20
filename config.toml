@@ -1,0 +1,48 @@
+# Wall demo • edit, save, then restart. Distances are millimetres from the active arm.
+# +X goes forward, +Y goes left. Objects rest on the table.
+
+[robot]
+active_arm = 1       # 1 = left base, 2 = opposite base. Both wrist cameras are present.
+
+[live_cameras]
+arm1 = "host6_arm19_wrist"   # RUA Cloud wrist camera
+usb_device = "USB CAMERA"    # macOS AVFoundation video name, no microphone
+# At 1280 x 720, keep just the tabletop. Left, top, width, height in pixels.
+usb_crop = [512, 208, 448, 336]
+
+[failure]
+# Only applied by "pixi run failed". By default the fault follows active_arm.
+# arm = 2            # uncomment to fault a specific arm (1 or 2) independently
+motor = "gripper"    # gripper, shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll
+
+[cube]
+x_mm = 165
+y_mm = 80
+size_mm = 25
+mass_g = 10
+
+[wall]
+near_x_mm = 120      # distance to the nearest end, not the centre
+y_mm = 0             # centre line
+length_mm = 90       # along X
+thickness_mm = 20    # across Y
+height_mm = 60
+
+[goal]
+x_mm = 165
+y_mm = -80
+size_mm = 70
+
+# Same units as the sliders in "pixi run viewer" > Simulation.
+# A jammed gripper always starts closed. Other failed joints lock at these angles.
+[home_degrees]
+shoulder_pan = -85
+shoulder_lift = -45.84
+elbow_flex = -17.19
+wrist_flex = 57.30
+wrist_roll = -89.02
+
+[agent]
+mode = "openai"          # openai requires a model decision, auto allows offline fallback, local skips OpenAI
+model = "gpt-6.3-astra"  # OPENAI_API_KEY belongs in .env
+timeout_seconds = 10     # per decision

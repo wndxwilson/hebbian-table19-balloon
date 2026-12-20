@@ -1,83 +1,41 @@
-# AGENTS.md
+# Table 19
 
-Rules for AI coding agents in this repo: Table 19 at the Physical AI Hackathon (Hebbian Robotics × OpenAI), 20/12/2026.
-Docs for people: `docs/`. Read `docs/index.md` first.
+Read [docs/index.md](docs/index.md) first. See [docs/code.md](docs/code.md) for the file map
+and [docs/wall.md](docs/wall.md) for the scene and agent modes.
 
-## What we are building
-
-An SO-101 arm moves a block to a goal. Its gripper, later a joint, fails partway. It **notices from its own readings**,
-keeps the same goal and **finishes another way**. The cup demo is finished: keep it working, don't extend it.
-
-| Judged on | So |
+| Pixi command | Purpose |
 | --- | --- |
-| Innovation & Creativity | it changes its plan, it does not just retry |
-| Reliability | one scene that works every time beats three that sometimes do; count the runs |
-| X Factor | a judge breaks something, live |
-| Style | the screen shows what the robot believes and why it switched |
+| `pixi run normal` | Move the red cube from left to right over the wall |
+| `pixi run failed` | Lock a motor at startup. By default the jaws stay shut and the arm pushes around the wall |
+| `pixi run viewer` | View live feedback or adjust the browser model with sliders |
+| `pixi run trial` | Score a cup build |
+| `pixi run docs` | Build the docs and check for `No issues found` |
 
-Deadlines: feature freeze 15:00, film 16:00, submit 17:00. After 15:00, fixes only.
+## Code and configuration
 
-## Layout
+- Use Pixi on Linux and Apple Silicon Macs. Keep tasks and dependencies in `pixi.toml`.
+- Edit `config.toml` for the wall demo. Each scene's `layout.py` owns measurements and unit conversions.
+- Keep keys in `.env`, out of code, logs and commits. Keep `third_party/` and `out/` local.
+- Both runs use `agent/orchestrator.py`. OpenAI is required by default. Only `auto` allows offline fallback.
+- Keep `so101/` and `sim/` independent of demo code. Load scenes dynamically.
+- Keep `demos/cups/` working and separate from `agent/`. Leave Jev confined to cups. Discuss stack changes first.
 
-| Folder | What |
-| --- | --- |
-| `so101/` | the arm, shared by every demo. `robot.py` is the only file that talks to RUA |
-| `sim/` | the MuJoCo simulator, shared by every demo |
-| `website/` | Three.js SO-101 viewer. `public/viewer.js` controls the camera and local pose. `server.py` serves the latest measured pose at `GET /state` |
-| `demos/wall/` | today's demo: over the wall, or around it |
-| `demos/blocks/` | 18 blocks to pick from |
-| `demos/cups/` | the finished cup demo |
-| `docs/` | Zensical site, page list in `zensical.toml` |
-| `third_party/`, `out/`, `.env` | local only, never committed |
+## Robot and viewer safety
 
-`so101/` and `sim/` must not import from `demos/`. Demos must not import from each other.
-
-Keep the viewer read-only. Use `observe_arm(client)` and `wrist_frames(client)` in `so101/robot.py` for Cloud feedback.
-Never enter the `Rua` context from the viewer. It enables the motors on entry and stops them on exit.
-Simulation sliders change only the browser model. Keep Cloud credentials on the server.
-
-## Stack
-
-RUA moves the arm, OpenAI picks the next skill, MuJoCo is for practice, our own code detects failures.
-**Discuss before adding anything to this list.** Jev is only used by the cup demo. Decided against: LeRobot, SpecRUA, ROS.
-
-## Environment
-
-Everything runs through **pixi**, on Linux and Apple Silicon Macs. Never install with system `pip`, `conda`, `brew` or `apt`.
-Settings go in `pixi.toml`, keys in `.env`.
-
-| Check | Command |
-| --- | --- |
-| Unit tests | `pixi run test` |
-| SO-101 viewer | `pixi run viewer` ([quick setup](README.md#so-101-viewer)) |
-| Over the wall; add `--break-at lift` to kill the gripper | `pixi run wall` |
-| Pick one block | `pixi run blocks` |
-| Build a cup pyramid and score it | `pixi run trial` |
-| Docs | `pixi run docs`, must say `No issues found` |
-
-The simulator runs in real time. To save time, run several at once, each with its own `--port`, at least 10 apart
-(camera port = port + 1000).
-
-## Rules
-
-- **Never tell the robot that something broke.** The "break" button only breaks it. The monitor finds out from the joints,
-  the gripper and the camera.
-- **OpenAI picks a skill from a list.** It never sends joint angles. Our code checks reach and safety first.
-- If OpenAI is slow or offline, a simple rule picks the next skill. The demo must not freeze.
-- If nothing can work, stop safely and say so. Never report success without checking.
-- Stop must halt the arm at any moment.
-- The same skills run in the simulator and on the real arm. Only the simulator may know true positions, and only for scoring.
-- Measurements live in the demo's `layout.py`, not in other files.
-- Real arm: slow first, a hand on the power switch, and ask a person before the first move.
+- Only the simulator applies faults. Infer capabilities from camera and joint readings. Never tell the agent which motor failed.
+- OpenAI selects an available skill. Keep joint commands in code and check reach and collisions before motion.
+- Keep skills shared across simulation and hardware. Only `so101/robot.py` talks to RUA.
+- Keep stop available throughout motion. If no safe action exists, stop and explain why.
+- Confirm success with the camera. Use simulator ground truth only for scoring.
+- Ask a person before the first real move. Start slowly with a hand on the power switch.
+- Keep `website/` read-only. Use `observe_arm`, `camera_names` and `camera_frame` for live data. Never enter `Rua` from the viewer.
+  Keep credentials on the server and sliders local to the browser.
 
 ## Working here
 
-- Talk first when asked to discuss. When asked to build, build it and test it.
-- Give one recommendation, not a list of options.
-- Write short, plain English. Show a table, diagram or picture before paragraphs.
-- Read before editing. Keep changes inside the request: no extra refactors or dependencies.
-- Say what was tested and how many times. Say plainly what was not, above all on the real arm or a Mac.
-- Commit or push only when asked. **No AI attribution** in commits or pull requests: no co-author lines, no "generated with".
-- Secrets never go into code, logs or commits.
-- Stop every simulator you start. Never kill processes you did not start.
-- Docs: one fact in one place. Mark anything not built yet as **planned**.
+- Read before editing. Discuss when asked, give one recommendation and keep changes in scope.
+- Write briefly in plain English. Lead with a table or diagram when useful. Document each fact once and label planned work.
+- Verify changes unless the user reserves the runs. Report run counts and untested paths, especially Mac and hardware.
+- Space concurrent simulator ports at least 10 apart. Stop every simulator you start and leave other processes alone.
+- Commit or push only on request. Omit AI attribution from commits and pull requests.
+- Hackathon on 20 December 2026. Fixes only after 15:00, filming at 16:00, submission at 17:00.

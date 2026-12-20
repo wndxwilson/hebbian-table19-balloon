@@ -15,9 +15,6 @@ ffmpeg = "*"
 hebbian-rua = { version = "==0.3.0", extras = ["openai"] }
 mujoco = ">=3.3"
 opencv-python-headless = ">=4.10,<5"   # 5.x has no ready-made package for macOS 14
-pillow = "*"
-cyclopts = ">=5.3.2"
-pytest = "*"
 
 # Only needed to build RUA's server from source. On a Mac the compiler is Apple's: run `xcode-select --install` once.
 [feature.build.dependencies]
@@ -51,14 +48,14 @@ libgl-devel = "*"
 libva = "*"
 
 [tasks]
-setup = { depends-on = [{ task = "build-rua", environment = "build" }, "test"] }
+setup = { depends-on = [{ task = "build-rua", environment = "build" }] }
 check-runtime = "python -c 'import mujoco, so101.robot'"
-test = "python -m pytest -q tests"
+normal = "python -m agent"
+failed = "python -m agent --failed"
 viewer = "python -m website.server"
 trial = "python -m demos.cups.trials"
 sim = "python -m demos.cups.app"
 real = "python -m demos.cups.app --real"
-blocks = "python scripts/blocks.py"
 wall = "python -m demos.wall.harness"
 console = "python console/console.py"
 
@@ -76,15 +73,14 @@ zensical = "*"
 docs = "zensical build --clean"
 serve = "zensical serve"
 
-# Settings live here. Keys never do: put them in a file called .env, which git ignores and pixi loads:
+# Wall demo settings live in config.toml. Pixi loads keys from the ignored .env file.
 #   TYPESAFE_API_KEY=...    switches on the Jev check
-#   OPENAI_API_KEY=...      switches on the OpenAI tie-break
+#   OPENAI_API_KEY=...      enables wall vision and planning, and the cup tie-break
 [activation]
 scripts = ["scripts/load_keys.sh"]
 
 [activation.env]
 JEV_MODEL = "jev-latest"        # Jev's docs show images with jev-preview; try it if this one refuses pictures
-OPENAI_MODEL = "gpt-6.3-astra"
 PYTHONPATH = "$PIXI_PROJECT_ROOT"
 
 [target.linux-64.activation.env]

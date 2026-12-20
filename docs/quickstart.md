@@ -9,10 +9,10 @@ icon: lucide/rocket
 | Computer | Needs | Status |
 | --- | --- | --- |
 | Linux x86-64 | Ubuntu 24.04 or newer | tested |
-| Mac with Apple Silicon | macOS 14 or newer, and `xcode-select --install` once | **not yet run on a Mac** |
+| Mac with Apple Silicon | macOS 14 or newer, and `xcode-select --install` once | local simulator used on Mac |
 
 Install Git and [Pixi](https://pixi.sh). Open a new terminal and check that `pixi --version` works.
-The simulator runs locally without a physical arm, a Cloud login or API keys.
+Use `--no-openai` for local planning without an API key.
 
 ## 2. Set up the demos
 
@@ -24,8 +24,7 @@ pixi run --locked setup
 
 If you already cloned the repo, run `git pull --ff-only` inside it, then `pixi run --locked setup`.
 Pixi uses `pixi.lock` to install the runtime and build tools. Setup downloads the SO-101 model,
-builds the pinned RUA server and camera program, then runs the unit tests.
-The first build can take several minutes. Wait for the tests to pass.
+then builds the pinned RUA server and camera program. The first build can take several minutes.
 
 Keep `.pixi/`, `third_party/`, `out/` and `.env` on each machine. Setup recreates the environments
 and build files locally. You can rerun it after an interrupted download.
@@ -34,22 +33,22 @@ and build files locally. You can rerun it after an interrupted download.
 
 | Command | What you get |
 | --- | --- |
-| `pixi run blocks` | watch the arm move the red block over the black wall from left to right in MuJoCo |
-| `pixi run blocks --block green4 --arms 2` | picks one of 18 blocks with two arms |
-| `pixi run wall` | lifts a block over the wall |
-| `pixi run wall --break-at lift` | the gripper motor dies during the lift; the arm is not told |
+| `pixi run normal` | OpenAI controls the wall demo with a healthy gripper |
+| `pixi run failed` | same agent, with the configured motor locked at startup |
+| `pixi run viewer` | [Cameras](http://127.0.0.1:8191/cameras) and the 3D arm viewer with joint sliders |
 | `pixi run sim` | the cup demo, control page at <http://127.0.0.1:8800> |
 | `pixi run trial --seed 1 --knock` | one scored cup build |
-| `pixi run test` | unit tests |
 | `pixi run serve` | this site, with live reload |
 
-On a desktop, `pixi run blocks` keeps the final view open until you close the window. Use
-`pixi run blocks --no-viewer` for an offscreen run. Look for `RESULT GOOD` in the terminal.
-Compare the starting view in `out/blocks.png` with the result in `out/blocks_final.png`.
+On a desktop, `normal`, `failed`, `sim` and `trial` open the MuJoCo window by default.
+Close the window after a run to exit. For an offscreen run, add `--no-viewer` or `--no-mujoco`,
+for example `pixi run failed --no-viewer`. Both flags keep the physics running.
+See the [wall setup](wall.md) for configuration and recording.
 
-## Optional keys
+## Keys
 
-Put them in a file called `.env`. Git ignores it and pixi loads it on every run. Model names are in `pixi.toml`.
+Put them in a file called `.env`. Git ignores it and Pixi loads it on every run.
+Set the wall demo model in `config.toml`.
 
 ```bash
 OPENAI_API_KEY=...

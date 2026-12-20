@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SO-101 · Cameras</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="cameras.css">
+<header>
+  <h1><svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="#f2581a" stroke-width="5" stroke-linejoin="round"><path d="M3 29h21M10 29l-5-15L19 5l9 10"/><circle cx="5" cy="14" r="2.5" fill="white" stroke-width="2"/><path d="M23 18l4 4 5-5" stroke-width="3"/></svg>SO-101 <span>Cameras</span></h1>
+  <nav aria-label="Camera source">
+    <button id="sim" aria-pressed="true">Simulation</button>
+    <button id="live" aria-pressed="false">Live</button>
+  </nav>
+  <a id="arm" href="/index.html?mode=sim">Arm viewer ↗</a>
+</header>
+<main>
+  <div class="bar"><div><h2 id="title">MuJoCo cameras</h2><p id="summary" role="status">Connecting…</p></div>
+    <div class="actions">
+      <button id="inputs" aria-pressed="false" disabled>Show OpenAI inputs</button>
+      <button id="analyze" disabled hidden>Start</button>
+    </div>
+  </div>
+  <section id="preflight" aria-label="Live vision readiness" hidden>
+    <div id="checks"></div>
+    <p id="notice">Start sends one wrist image and one USB tabletop crop to OpenAI. This viewer cannot move the arm.</p>
+    <p id="message" role="status" hidden></p>
+  </section>
+  <div id="grid"></div>
+  <template id="tile">
+    <article>
+      <h3><span></span><small></small></h3>
+      <button class="screen" disabled><img hidden><span>Waiting for camera</span><b aria-hidden="true">⛶</b></button>
+      <p></p>
+    </article>
+  </template>
+  <div id="details">
+    <div class="bar"><h2 id="heading">Agent activity</h2><p id="model"></p></div>
+    <ol id="log"></ol>
+  </div>
+</main>
+<script type="module" src="/cameras.js"></script>
+</html>

@@ -32,6 +32,7 @@ ap.add_argument("work", type=Path)
 ap.add_argument("--demo", required=True, help="the package whose scene.py describes the table")
 ap.add_argument("--record", type=Path, help="film to this MP4")
 ap.add_argument("--viewer", action="store_true")
+ap.add_argument("--initial", type=json.loads, help="apply a scene command before the first frame and arm feedback")
 args = ap.parse_args()
 demo = importlib.import_module(f"{args.demo}.scene")
 
@@ -42,16 +43,20 @@ FILM = demo.film_camera(tuple(configs))
 settings = MujocoSettings(environment=env, timestep_seconds=0.002)
 model, data = build_scene(configs, settings)
 scene = demo.Scene(model, data, tuple(configs))
+if args.initial:
+    scene.control(args.initial)
+    mujoco.mj_forward(model, data)
 renderers = {}
 viewer = None
+preview = None
 
 
 class DemoFinished(Exception):
     """Leave the plant loop once the harness has scored the result."""
 
 
-def image(camera):
-    w, h = demo.CAMERAS[camera][4:] if camera in demo.CAMERAS else (640, 480)
+def image(camera, size=None):
+    w, h = size or (demo.CAMERAS[camera][4:] if camera in demo.CAMERAS else (640, 480))
     if (w, h) not in renderers:
         renderers[w, h] = mujoco.Renderer(model, h, w)
     r = renderers[w, h]
@@ -59,8 +64,22 @@ def image(camera):
     return cv2.cvtColor(r.render(), cv2.COLOR_RGB2BGR)
 
 
-cameras = CameraServer(args.work / CAMERA_SOCKET_NAME, [*(f"{a}_wrist" for a in configs), *demo.CAMERAS],
-                       lambda c: cv2.imencode(".jpg", image(c), [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes())
+camera_pairs = getattr(demo, "CAMERA_PAIRS", {})
+
+
+def snapshot(name):
+    if name in camera_pairs:
+        # Both renders run inside one camera request, before the next physics step.
+        first, second = camera_pairs[name]
+        size = demo.CAMERAS[first][4:]
+        frame = cv2.hconcat([image(first, size), image(second, size)])
+    else:
+        frame = image(name)
+    return cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
+
+
+cameras = CameraServer(args.work / CAMERA_SOCKET_NAME,
+                       [*(f"{a}_wrist" for a in configs), *demo.CAMERAS, *camera_pairs], snapshot)
 
 
 ctl_path = args.work / "sim.ctl.sock"
@@ -122,6 +141,8 @@ def after_step():
         if (args.work / "finished").exists():
             raise DemoFinished
         if viewer.is_running():
+            if preview:
+                preview.update(viewer)
             viewer.sync(state_only=True)
     if video and ticks % 2 == 0:
         video.stdin.write(hud(image(FILM)).tobytes())
@@ -142,7 +163,10 @@ image(FILM)  # compile shaders before real time starts
 if args.viewer:
     import mujoco.viewer
 
-    viewer = mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False)
+    if hasattr(demo, "make_preview"):
+        preview = demo.make_preview(model)
+    viewer = mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False,
+                                          key_callback=preview.on_key if preview else None)
     # Start with the film's viewpoint, with a free camera so the user can orbit and zoom.
     eye, target = demo.CAMERAS[FILM][:2]
     dx, dy, dz = (b - a for a, b in zip(eye, target))
@@ -157,6 +181,9 @@ try:
     serve_plants(model, data, arms, args.work, after_step=after_step)
 except DemoFinished:
     while viewer.is_running():
+        if preview:
+            preview.update(viewer)
+            viewer.sync(state_only=True)
         time.sleep(.1)
 except KeyboardInterrupt:
     pass

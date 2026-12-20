@@ -105,6 +105,7 @@ function mode(local) {
   if (local !== simulation) setLock(false)
   simulation = local
   $('#demo').hidden = !local
+  $('#cameras').href = local ? '/cameras' : '/cameras?mode=live'
   $('#wrist').hidden = local
   clearFeed()
   lastLive = false
@@ -192,7 +193,7 @@ try {
   $('#closeJaw').onclick = () => requestJaw(0)
   $('#lockJaw').onclick = () => setLock(!locked)
   $('#live').onclick = () => mode(false)
-  mode(false)
+  mode(new URLSearchParams(location.search).get('mode') === 'sim')
   cameraLoop()
   poll()
 } catch (error) {
