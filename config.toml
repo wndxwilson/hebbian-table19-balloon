@@ -5,10 +5,22 @@
 active_arm = 1       # 1 = left base, 2 = opposite base. Both wrist cameras are present.
 
 [live_cameras]
-arm1 = "host6_arm19_wrist"   # RUA Cloud wrist camera
+arm1 = "host6_arm19_wrist"   # RUA publishes this camera on host6-robot8
+arm2 = "USB2.0_CAM1"         # local USB wrist camera, 640 x 480
 usb_device = "USB CAMERA"    # macOS AVFoundation video name, no microphone
 # At 1280 x 720, keep just the tabletop. Left, top, width, height in pixels.
 usb_crop = [512, 208, 448, 336]
+
+[physical]
+# "pixi run main" uses this robot. Physical picks use the fixed [wall] dimensions and placement.
+location_name = "host6-robot8"  # Display label. The robot ID below selects the Cloud connection.
+robot_id = "a21c05ef-98e1-4c1c-a63f-580b436c93c0"
+
+[local_arm2]
+serial = "5AB0181914"
+port = 8894
+close_degrees = 12
+open_degrees = 30
 
 [failure]
 # Only applied by "pixi run failed". By default the fault follows active_arm.
@@ -32,6 +44,12 @@ height_mm = 60
 x_mm = 165
 y_mm = -80
 size_mm = 70
+
+[collaboration]
+# Wall-free simulator. Both centres lie halfway between the bases.
+cube_y_mm = 40
+goal_y_mm = -40
+lift_mm = 30
 
 # Same units as the sliders in "pixi run viewer" > Simulation.
 # A jammed gripper always starts closed. Other failed joints lock at these angles.

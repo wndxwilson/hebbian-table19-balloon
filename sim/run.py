@@ -69,10 +69,10 @@ camera_pairs = getattr(demo, "CAMERA_PAIRS", {})
 
 def snapshot(name):
     if name in camera_pairs:
-        # Both renders run inside one camera request, before the next physics step.
-        first, second = camera_pairs[name]
-        size = demo.CAMERAS[first][4:]
-        frame = cv2.hconcat([image(first, size), image(second, size)])
+        # Render every view before the next physics step.
+        group = camera_pairs[name]
+        size = demo.CAMERAS[group[0]][4:]
+        frame = cv2.hconcat([image(camera, size) for camera in group])
     else:
         frame = image(name)
     return cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()

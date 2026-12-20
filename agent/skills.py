@@ -19,10 +19,10 @@ PITCHES = np.radians([88, 84, 80, 76, 72, 68, 64, 60])
 
 
 class Skills:
-    def __init__(self, robot, speed=1.6):
+    def __init__(self, robot, speed=1.6, *, wall=L.WALL, wall_half=None):
         self.robot, self.speed = robot, speed
-        half = (L.WALL_LENGTH / 2 + .003, L.WALL_THICK / 2 + .003, L.WALL_HEIGHT / 2 + .002)
-        self.model = arm_model([("wall", (*L.WALL, L.WALL_HEIGHT / 2), half),
+        half = wall_half or (L.WALL_LENGTH / 2 + .003, L.WALL_THICK / 2 + .003, L.WALL_HEIGHT / 2 + .002)
+        self.model = arm_model([("wall", (*wall, L.WALL_HEIGHT / 2), half),
                                 ("table", L.TABLE_CENTRE, L.TABLE_HALF)])
         self.ik, self.ghost = ArmIK(self.model), mujoco.MjData(self.model)
         self.wall = self.model.geom("wall").id
@@ -64,10 +64,16 @@ class Skills:
         return None
 
     async def pick(self, poses):
-        above, around, grip = poses
+        await self.approach(poses)
+        await self.grasp(poses)
+
+    async def approach(self, poses):
+        await self.robot.move(poses[0], speed=self.speed, purpose="above the block", jaws=OPEN)
+        await self.robot.gripper(OPEN)
+
+    async def grasp(self, poses):
+        _, around, grip = poses
         r = self.robot
-        await r.move(above, speed=self.speed, purpose="above the block", jaws=OPEN)
-        await r.gripper(OPEN)
         await r.move(around, speed=self.speed * .6, purpose="down")
         await r.move(grip, speed=.5, purpose="against the block")
         await r.gripper(CLOSED)

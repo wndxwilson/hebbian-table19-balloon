@@ -4,6 +4,21 @@ Move the red cube to the green square. OpenAI sees the overhead and active wrist
 RUA runs the checked motion in MuJoCo. Both scenarios use the same controller.
 Built at the Physical AI Hackathon (Hebbian Robotics × OpenAI), 20/12/2026.
 
+## Browser controls
+
+After setup, run **`pixi run main`**. It opens [Table 19](http://127.0.0.1:8191).
+Close any old viewer or running demo first. Use **Simulation** to select the working arm,
+failure arm and motor, edit the scene or initial joints and start or stop a run.
+Changes apply to that run only. For a wall-free lift, choose **Two arms · Pick & place**,
+leave **MuJoCo window** checked and press **Start**. Both closed hands carry the cube together.
+In **Real**, **Start** authorizes physical Arm 1 movement immediately
+after the camera, feedback and route checks. There is no second prompt.
+Edit [agent/guide.md](agent/guide.md) to change Astra's real-arm guidance.
+**Live Astra** previews decisions from both cameras without moving the arm.
+**Stop both arms** requests a stop on the Cloud and local controllers in parallel.
+Check each result in the log. A live camera alone does not establish a motor connection.
+Read the [physical setup](docs/wall.md#supervised-arm-1) before using it.
+
 ## Run the wall demo
 
 Install [Pixi](https://pixi.sh). On an Apple Silicon Mac use macOS 14 or newer and run
@@ -51,8 +66,8 @@ Open [http://127.0.0.1:8191](http://127.0.0.1:8191). Click a camera to expand it
 
 | Mode | What you see |
 | --- | --- |
-| **Simulation** | Both simulated wrists, overhead, agent decisions and the latest OpenAI input pair |
-| [**Live**](http://127.0.0.1:8191/cameras?mode=live) | Check the Arm 1 wrist and USB overhead views. Once all six checks are green, **Start** requests one OpenAI assessment without moving the arm. |
+| **Simulation** | Both simulated wrists, overhead, agent decisions and the latest OpenAI images |
+| [**Live**](http://127.0.0.1:8191/cameras?mode=live) | Both wrists and the USB overhead view. In the read-only viewer, **Start** requests one assessment of Arm 1 and overhead. |
 | **Arm viewer** | 3D pose and joint sliders in Simulation, or read-only physical feedback in Live |
 
 The 3D viewer downloads Three.js and the arm model on first use. See [camera setup](docs/wall.md#camera-view).

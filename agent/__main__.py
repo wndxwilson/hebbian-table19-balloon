@@ -20,9 +20,14 @@ from .orchestrator import Orchestrator
 async def run(sim, openai, picture):
     async with (decision.connection(openai) as client, Rua(sim.arms) as rua,
                 Monitor(rua, sim.port, L.ACTIVE_ARM, L.AGENT_MODEL if client else None) as monitor):
-        controller = Orchestrator(rua, sim.work, monitor, client, require_agent=openai is True)
+        if L.DUAL:
+            from .dual import Cooperative
+            controller = Cooperative(rua, sim.work, monitor, client, require_agent=openai is True)
+        else:
+            controller = Orchestrator(rua, sim.work, monitor, client, require_agent=openai is True)
         if client:
-            print(f"OpenAI vision: {L.AGENT_MODEL} | overhead + arm {L.ACTIVE_ARM} wrist per decision", flush=True)
+            wrist = "both wrists" if L.DUAL else f"arm {L.ACTIVE_ARM} wrist"
+            print(f"OpenAI vision: {L.AGENT_MODEL} | overhead + {wrist} per decision", flush=True)
         if sim.viewer:
             print("MuJoCo: O for overhead, V for wrist. Press the same key again to orbit.", flush=True)
         if picture:
@@ -42,6 +47,10 @@ async def run(sim, openai, picture):
     inside = max(abs(block[i] - L.GOAL[i]) for i in (0, 1)) < (L.GOAL_SIZE - L.SIZE) / 2
     on_table = abs(block[2] - L.SIZE / 2) < L.TABLE_TOLERANCE
     good = confirmed and inside and on_table
+    if L.DUAL:
+        good = good and truth["lift"] >= L.CARRY/2 and truth["carried"] >= abs(L.GOAL[1]-L.BLOCK[1])*.7
+        result = "Success" if good else "Incomplete"
+        controller.say(f"{result} · two-hand lift {truth['lift']*1000:.1f} mm, carry {truth['carried']*1000:.1f} mm")
     print(f"RESULT {'GOOD' if good else 'BAD'} camera={confirmed} inside={inside} on_table={on_table} "
           f"skills={controller.used} wall contact={truth['wall']:.2f}s block={block}", flush=True)
     return good

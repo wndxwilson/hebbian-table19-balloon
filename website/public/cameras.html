@@ -18,11 +18,13 @@
   <div class="bar"><div><h2 id="title">MuJoCo cameras</h2><p id="summary" role="status">Connecting…</p></div>
     <div class="actions">
       <button id="inputs" aria-pressed="false" disabled>Show OpenAI inputs</button>
+      <button id="astra" aria-pressed="false" disabled hidden title="Repeated wrist and overhead images use OpenAI API credits">Live Astra</button>
       <button id="analyze" disabled hidden>Start</button>
     </div>
   </div>
   <section id="preflight" aria-label="Live vision readiness" hidden>
     <div id="checks"></div>
+    <p id="armIssue" role="alert" hidden></p>
     <p id="notice">Start sends one wrist image and one USB tabletop crop to OpenAI. This viewer cannot move the arm.</p>
     <p id="message" role="status" hidden></p>
   </section>

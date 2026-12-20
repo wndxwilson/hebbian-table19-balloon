@@ -1,5 +1,7 @@
 """Read config.toml once per launch. Internally use metres and radians in the active arm's frame."""
+import json
 import math
+import os
 import tomllib
 from pathlib import Path
 
@@ -8,6 +10,10 @@ from so101.ik import JOINTS
 CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 with CONFIG.open("rb") as f:
     _scene = tomllib.load(f)
+
+# Browser overrides belong to one simulator process and its MuJoCo child.
+for section, fields in json.loads(os.environ.get("TABLE19_SIM_SETTINGS", "{}")).items():
+    _scene[section].update(fields)
 
 
 def _number(section, key, *, positive=False):
@@ -31,7 +37,8 @@ if not isinstance(AGENT_MODEL, str) or not AGENT_MODEL.strip():
     raise ValueError(f"{CONFIG}: agent.model must be a non-empty model name")
 AGENT_TIMEOUT = _number("agent", "timeout_seconds", positive=True)
 
-ACTIVE_ARM = _arm(_scene["robot"]["active_arm"])
+DUAL = os.getenv("TABLE19_DUAL") == "1"
+ACTIVE_ARM = 1 if DUAL else _arm(_scene["robot"]["active_arm"])
 FAULT_ARM = _arm(_scene["failure"].get("arm", ACTIVE_ARM))
 ARM_COUNT = 2  # Both wrist cameras stay available regardless of the working arm.
 FAULT_MOTOR = _scene["failure"]["motor"]
@@ -78,13 +85,27 @@ WALL_Y = _number("wall", "y_mm") / 1000
 WALL = (WALL_X, WALL_Y)
 TURN_X = WALL_NEAR + WALL_LENGTH + TURN_CLEARANCE
 CARRY = WALL_HEIGHT + .025
+if DUAL:
+    BLOCK = (BASE_SPACING/2, _number("collaboration", "cube_y_mm") / 1000)
+    GOAL = (BASE_SPACING/2, _number("collaboration", "goal_y_mm") / 1000)
+    CARRY = _number("collaboration", "lift_mm", positive=True) / 1000
+    VIEW_CENTRE = (BASE_SPACING/2, 0.)
+    if max(abs(BLOCK[1]), abs(GOAL[1])) > .075 or not .020 <= CARRY <= .040:
+        raise ValueError("Use Y within ±75 mm and lift between 20 and 40 mm for both arms.")
+    if abs(BLOCK[1]-GOAL[1]) <= (SIZE+GOAL_SIZE)/2:
+        raise ValueError("Separate the cooperative pickup and target.")
+    DUAL_PITCH = math.radians(76)
+    TIP_HEIGHT = .024
+    FINGER_SIDE = .0085
+    COMPRESSION = .003
+    SEPARATION = .021
 
 for name, centre, radius in (("cube", BLOCK, SIZE / math.sqrt(2)), ("goal", GOAL, GOAL_SIZE / 2)):
-    if abs(centre[0] - WALL_X) < WALL_LENGTH / 2 + radius and abs(centre[1] - WALL_Y) < WALL_THICK / 2 + radius:
+    if not DUAL and abs(centre[0] - WALL_X) < WALL_LENGTH / 2 + radius and abs(centre[1] - WALL_Y) < WALL_THICK / 2 + radius:
         raise ValueError(f"{CONFIG}: {name} overlaps the wall or has insufficient clearance")
     if max(abs(a - b) for a, b in zip(centre, VIEW_CENTRE)) + radius > VIEW_WIDTH / 2:
         raise ValueError(f"{CONFIG}: {name} is outside the overhead camera crop")
-if (WALL_NEAR < VIEW_CENTRE[0] - VIEW_WIDTH / 2 or TURN_X > VIEW_CENTRE[0] + VIEW_WIDTH / 2
+if not DUAL and (WALL_NEAR < VIEW_CENTRE[0] - VIEW_WIDTH / 2 or TURN_X > VIEW_CENTRE[0] + VIEW_WIDTH / 2
         or abs(WALL_Y) + WALL_THICK / 2 > VIEW_WIDTH / 2):
     raise ValueError(f"{CONFIG}: wall or turning point outside the overhead camera crop")
 
@@ -92,6 +113,8 @@ if (WALL_NEAR < VIEW_CENTRE[0] - VIEW_WIDTH / 2 or TURN_X > VIEW_CENTRE[0] + VIE
 OPEN, CLOSED = 0.46, 0.0            # jaw angles in radians
 START_JOINTS = {name: math.radians(_number("home_degrees", name)) for name in JOINTS}
 START_JOINTS["gripper"] = OPEN
+if DUAL:
+    START_JOINTS = dict(zip(JOINTS, (0., 0., .05, 1.33, 1.62)), gripper=CLOSED)
 
 GRIP_UP = 0.010                     # grip this far above the block's middle: any lower and the fingertips hit the table
 
@@ -100,6 +123,8 @@ CAMERAS = {
     "overhead": ((0.30, 0, 0.95), (0.30, 0, 0), (1, 0, 0), 50, 960, 720),
     "side": ((-0.12, 0, 0.72), (0.165, 0, 0.04), (0, 0, 1), 40, 1280, 720),  # left and right as seen by the arm
 }
+if DUAL:
+    CAMERAS["side"] = ((.47, -.75, .42), (.30, 0, .10), (0, 0, 1), 42, 1280, 720)
 
 
 def facing(x, y):

@@ -35,7 +35,8 @@ class Orchestrator:
         source = "OpenAI" if self.client else "Local planner"
         self.monitor.state.update(log=self.log, source=source)
         self.monitor.save()
-        self.status.write_text(json.dumps({"headline": f"{source} | Red cube to green square", "log": self.log}))
+        title = "Two-arm lift" if L.DUAL else "Red cube to green square"
+        self.status.write_text(json.dumps({"headline": f"{source} | {title}", "log": self.log}))
 
     async def observe(self, jaw, available):
         if self.client:

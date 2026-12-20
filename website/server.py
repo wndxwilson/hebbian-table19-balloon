@@ -11,15 +11,19 @@ import tomllib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from so101.robot import camera_frame, camera_names, cloud_reader, observe_arm, GRIPPER_SPAN
+from so101.robot import arm_issue, camera_frame, camera_names, cloud_reader, local_feedback, observe_arm, GRIPPER_SPAN
 from website.assets import CACHE, prepare
 from website.monitor import read_monitor
-from website.usb import Overhead
+from website.usb import UsbCamera
 
 PUBLIC = Path(__file__).with_name("public")
 with (PUBLIC.parents[1] / "config.toml").open("rb") as file:
     SETTINGS = tomllib.load(file)
-overhead = Overhead(SETTINGS["live_cameras"])
+video = SETTINGS["live_cameras"]
+overhead = UsbCamera(video["usb_device"], (1280, 720), video["usb_crop"])
+wrist2 = UsbCamera(video["arm2"], (640, 480))
+arm2_status = "Checking local Arm 2"
+arm2_sample = None
 analysis_lock = threading.Lock()
 model_lock = threading.Lock()
 model_status = (False, "Checking model", 0)
@@ -30,15 +34,39 @@ available = []
 camera_until = 0
 startup_lock = threading.Lock()
 watching = False
+watching_local = False
 assets_ready = False
 
 
 def start_cloud_reader():
+    start_local_reader()
     global watching
     with startup_lock:
         if not watching:
             threading.Thread(target=asyncio.run, args=(watch(),), daemon=True).start()
             watching = True
+
+
+def start_local_reader():
+    global watching_local
+    with startup_lock:
+        if not watching_local:
+            threading.Thread(target=asyncio.run, args=(watch_local(),), daemon=True).start()
+            watching_local = True
+
+
+async def watch_local():
+    global arm2_status, arm2_sample
+    def update(arm, calibration):
+        global arm2_sample
+        sample = frame(arm)
+        sample.update(span=calibration["span"], calibration=calibration["id"])
+        arm2_sample = sample
+
+    async for status in local_feedback(SETTINGS["local_arm2"], update):
+        arm2_status = status
+        if status not in ("Holding", "Disabled", "Moving"):
+            arm2_sample = None
 
 
 def ensure_assets():
@@ -50,9 +78,11 @@ def ensure_assets():
 
 
 def frame(arm):
-    if len(arm.measured_joints) != 5 or arm.gripper_opening is None:
-        return None
-    return dict(arm=arm.arm, mode=arm.mode.value, angles=arm.measured_joints,
+    if arm.sampled_unix_nano is None or len(arm.measured_joints) != 5 or arm.gripper_opening is None:
+        return dict(sampled=None, mode=arm.mode.value, issue=arm_issue(arm))
+    return dict(arm=arm.arm, mode=arm.mode.value, angles=arm.measured_joints, rest=arm.rest_pose,
+                issue=arm_issue(arm),
+                command_active=arm.active_command is not None,
                 fault=bool(arm.fault or arm.active_trip or arm.recovery_issue), interlocked=bool(arm.interlocks),
                 opening=arm.gripper_opening, span=GRIPPER_SPAN,
                 sampled=int(arm.sampled_unix_nano.root) // 1_000_000,
@@ -71,34 +101,53 @@ def refresh_model():
         model_lock.release()
 
 
+def model_check():
+    model_ok, model_detail, expires = model_status
+    if time.monotonic() >= expires:
+        model_ok, model_detail = False, "Checking model"
+        if model_lock.acquire(blocking=False):
+            threading.Thread(target=refresh_model, daemon=True).start()
+    return model_ok, model_detail
+
+
+def arm2_view():
+    local = wrist2.poll()
+    if local and abs(time.time()-local["at"]) < 1:
+        return local
+
+
 def readiness(pair):
     """The browser and the Start handler share the same live vision checks."""
     arm = latest
     now = time.time()
-    fresh = arm is not None and abs(now - arm["sampled"] / 1000) < 3
+    fresh = arm is not None and arm["sampled"] is not None and -.25 <= now - arm["sampled"] / 1000 <= 1
+    issue = arm.get("issue") if arm else None
     if fresh:
-        arm_detail = "Fault reported" if arm["fault"] else "Interlocked" if arm["interlocked"] else arm["mode"].capitalize()
+        arm_detail = arm["mode"].capitalize()
+        if issue:
+            arm_detail += " · motion blocked"
+        if arm_detail == "Holding" and arm["command_active"]:
+            arm_detail = "Command active"
     else:
         arm_detail = "Stale feedback" if arm else "Waiting for feedback"
     wrist = cameras.get("arm1")
     wrist_ok = bool(wrist and abs(now - wrist["at"]) <= 1.5)
     usb = overhead.closest(now)
     usb_ok = bool(usb and abs(now - usb["at"]) <= 1.5)
-    model_ok, model_detail, expires = model_status
-    if time.monotonic() >= expires:
-        model_ok, model_detail = False, "Checking model"
-        if model_lock.acquire(blocking=False):
-            threading.Thread(target=refresh_model, daemon=True).start()
+    model_ok, model_detail = model_check()
     checks = {
         "cloud": (cloud_status == "Connected", cloud_status),
-        "arm": (fresh and not arm["fault"] and not arm["interlocked"] and
+        "arm": (fresh and not arm["fault"] and not arm["interlocked"] and not arm["command_active"] and
                 arm["mode"] in ("holding", "disabled"), arm_detail),
         "wrist": (wrist_ok, "Receiving" if wrist_ok else "Waiting for RUA video"),
         "usb": (usb_ok, "Receiving" if usb_ok else overhead.status),
         "pair": (pair is not None, f"~{pair[1]} ms apart" if pair else "Waiting for a close pair"),
         "openai": (model_ok, model_detail),
     }
-    return {name: dict(ok=ok, detail=detail) for name, (ok, detail) in checks.items()}
+    result = {name: dict(ok=ok, detail=detail) for name, (ok, detail) in checks.items()}
+    if issue:
+        result["arm"]["issue"] = issue if fresh else "Last RUA report · " + issue
+    return result
 
 
 async def watch_camera(client):
@@ -127,7 +176,7 @@ async def watch_camera(client):
         await asyncio.sleep(.22)
 
 
-def live_pair():
+def live_pair(*, after=None):
     """Use wrist capture time and the nearest locally received USB frame."""
     wrist = cameras.get("arm1")
     if not wrist:
@@ -135,6 +184,8 @@ def live_pair():
     usb = overhead.closest(wrist["at"])
     now = time.time()
     if not usb or max(abs(now - f["at"]) for f in (wrist, usb)) > 1.5:
+        return None
+    if after is not None and min(wrist["at"], usb["at"]) <= after:
         return None
     gap = abs(wrist["at"] - usb["at"])
     if gap > .5:
@@ -146,19 +197,23 @@ async def watch():
     global latest, cameras, available, cloud_status
     while True:
         try:
-            async with cloud_reader() as client, asyncio.TaskGroup() as tasks:
+            target = video.get("robot_id") or os.getenv("RUA_ROBOT") or SETTINGS["physical"]["robot_id"]
+            async with cloud_reader(target) as client, asyncio.TaskGroup() as tasks:
                 tasks.create_task(watch_camera(client))
                 async for arm in observe_arm(client):
                     latest = frame(arm)
                     cloud_status = "Connected"
         except Exception as error:
             latest, cameras, available = None, {}, []
-            cloud_status = "Check RUA login or connection"
+            cloud_status = "Check RUA login and access to the selected robot"
             print(f"Cloud unavailable ({type(error).__name__}). Retrying in 5s.", flush=True)
             await asyncio.sleep(5)
 
 
 class Viewer(SimpleHTTPRequestHandler):
+    def page(self):
+        return (PUBLIC / "cameras.html").read_bytes()
+
     def do_HEAD(self):
         self.send_error(405)
 
@@ -188,14 +243,28 @@ class Viewer(SimpleHTTPRequestHandler):
         if not analysis_lock.acquire(blocking=False):
             return fail("An analysis is already running.", 409)
         try:
-            from agent.live import assess
+            from agent.live import assess, assess_arm2
+            if self.headers.get("X-Table19-Task") == "arm2":
+                local = arm2_view()
+                if not local:
+                    return fail("Waiting for Arm 2 wrist video.", 409)
+                try:
+                    result = asyncio.run(assess_arm2(SETTINGS["agent"], local["image"],
+                                                      feedback="Preview only. No commands issued."))
+                except Exception as error:
+                    return fail(f"Arm 2 analysis failed ({type(error).__name__}).", 502)
+                return self.respond("application/json", json.dumps(
+                    dict(inputs={"arm2": local["image"]}, result=result)).encode())
             pair = live_pair()
             for check in readiness(pair).values():
                 if not check["ok"]:
                     return fail(check["detail"], 409)
             views, gap = pair
             try:
-                result = asyncio.run(assess(SETTINGS["agent"], views))
+                push = self.headers.get("X-Table19-Task") == "push"
+                result = asyncio.run(assess(SETTINGS["agent"], views, state=latest or {},
+                                            available=["push_around"] if push else ["approach", "grasp_lift", "carry_place"],
+                                            feedback="Inspect the live table."))
             except TimeoutError:
                 return fail("OpenAI timed out. Try a fresh pair.", 504)
             except Exception as error:
@@ -209,7 +278,19 @@ class Viewer(SimpleHTTPRequestHandler):
         if self.headers.get("Host") not in ("127.0.0.1:8191", "localhost:8191"):
             return self.send_error(403)
         if self.path.split("?", 1)[0] in ("/", "/cameras"):
-            return self.respond("text/html; charset=utf-8", (PUBLIC / "cameras.html").read_bytes())
+            return self.respond("text/html; charset=utf-8", self.page())
+        if self.path == "/monitor/arm2":
+            if self.headers.get("X-Table19") != "live" or self.headers.get("Sec-Fetch-Site") not in (None, "same-origin"):
+                return self.send_error(403)
+            start_local_reader()
+            local = arm2_view()
+            ok, detail = model_check()
+            checks = dict(wrist=dict(ok=bool(local), detail="Receiving" if local else wrist2.status),
+                          openai=dict(ok=ok, detail=detail))
+            return self.respond("application/json", json.dumps(dict(
+                cameras={"arm2": local} if local else {}, updated=time.time(), arm=2, sample=arm2_sample,
+                arm2Camera=wrist2.status, arm2Status=arm2_status, checks=checks,
+                ready=bool(local and ok), model=SETTINGS["agent"]["model"])).encode())
         if match := re.fullmatch(r"/monitor/([1-9][0-9]{0,4})", self.path):
             if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin"):
                 return self.send_error(403)
@@ -227,8 +308,12 @@ class Viewer(SimpleHTTPRequestHandler):
                 usb = overhead.poll()
                 if usb and time.time() - usb["at"] < 2:
                     current["overhead"] = usb
+                local = wrist2.poll()
+                if local and time.time() - local["at"] < 2:
+                    current["arm2"] = local
                 checks = readiness(live_pair())
                 data = dict(cameras=current, available=available, updated=time.time(), arm=1,
+                            arm2Camera=wrist2.status, arm2Status=arm2_status,
                             usb=overhead.status, checks=checks, ready=all(c["ok"] for c in checks.values()),
                             model=SETTINGS["agent"]["model"])
                 return self.respond("application/json", json.dumps(data).encode())
@@ -238,7 +323,7 @@ class Viewer(SimpleHTTPRequestHandler):
         if self.path == "/state":
             start_cloud_reader()
             data = latest
-            if data and abs(time.time() * 1000 - data["sampled"]) > 3000:
+            if data and (data["sampled"] is None or abs(time.time() * 1000 - data["sampled"]) > 3000):
                 data = None
             return self.respond("application/json", json.dumps(data, allow_nan=False).encode())
         self.directory = str(PUBLIC)

@@ -38,7 +38,14 @@ def confirm_scene(img, decision):
 def find_block(img, near=None):
     """Refine a vision detection to millimetres. Offline, search the whole frame."""
     h, s, v = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
-    red = (((h < 9) | (h > 170)) & (s > 120) & (v > 45)).astype(np.uint8)
+    hue = ((h >= 16) & (h <= 36)) if L.DUAL else ((h < 9) | (h > 170))
+    red = (hue & (s > 120) & (v > 45)).astype(np.uint8)
+    if L.DUAL:
+        # The gold servo housings are outside the shared pickup strip.
+        u, w = camera.project(CAM, (*L.VIEW_CENTRE, L.SIZE))
+        yy, xx = np.ogrid[:img.shape[0], :img.shape[1]]
+        scale = camera.axes(CAM)[3] / (CAM[0][2] - L.SIZE)
+        red[(abs(yy-w) > .04*scale) | (abs(xx-u) > .11*scale)] = 0
     if near is not None:
         u, v = camera.project(CAM, (*near, L.SIZE))
         radius = (L.VISION_TOLERANCE + L.SIZE) * camera.axes(CAM)[3] / (CAM[0][2] - L.SIZE)

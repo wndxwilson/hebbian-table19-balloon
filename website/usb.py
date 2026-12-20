@@ -10,10 +10,11 @@ import cv2
 import numpy as np
 
 
-class Overhead:
-    def __init__(self, settings):
-        self.name = settings["usb_device"]
-        self.crop = settings["usb_crop"]
+class UsbCamera:
+    def __init__(self, name, size, crop=None):
+        self.name = name
+        self.size = size
+        self.crop = crop if crop is not None else [0, 0, *size]
         self.frames = deque(maxlen=12)
         self.lock = threading.Lock()
         self.worker = None
@@ -42,7 +43,7 @@ class Overhead:
         x, y, width, height = self.crop
         if (not self.name or ":" in self.name or self.name.isdigit() or self.name.lower() == "default"
                 or any(type(n) is not int or n < 0 or n % 2 for n in self.crop)
-                or not width or not height or x + width > 1280 or y + height > 720):
+                or not width or not height or x + width > self.size[0] or y + height > self.size[1]):
             self.status = "Check usb_device and usb_crop in config.toml"
             return
         while time.monotonic() < self.until:
@@ -51,9 +52,10 @@ class Overhead:
                 self.status = "Opening " + self.name
                 proc = await asyncio.create_subprocess_exec(
                     "ffmpeg", "-nostdin", "-loglevel", "error", "-f", "avfoundation",
-                    "-framerate", "30", "-video_size", "1280x720", "-pixel_format", "uyvy422",
+                    "-framerate", "30", "-video_size", f"{self.size[0]}x{self.size[1]}", "-pixel_format", "uyvy422",
                     "-i", self.name + ":none", "-an", "-vf", f"fps=6,crop={width}:{height}:{x}:{y}",
-                    "-pix_fmt", "bgr24", "-f", "rawvideo", "pipe:1", stdout=asyncio.subprocess.PIPE)
+                    "-pix_fmt", "bgr24", "-f", "rawvideo", "pipe:1", stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL)
                 while time.monotonic() < self.until:
                     raw = await asyncio.wait_for(proc.stdout.readexactly(width * height * 3), 5)
                     at = time.time()
@@ -64,7 +66,7 @@ class Overhead:
                         self.frames.append(dict(name=self.name, image=url, at=at))
                     self.status = "USB connected"
             except (OSError, asyncio.IncompleteReadError, TimeoutError, cv2.error):
-                self.status = "Check USB CAMERA connection and macOS camera permission"
+                self.status = f"Check {self.name} connection and macOS camera permission"
             finally:
                 if proc and proc.returncode is None:
                     try:
