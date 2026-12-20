@@ -1,0 +1,11 @@
+extends = ["so101-sim-only-no-real-arm", "so101-soft-gripper-camera-assembly"]
+name = "so101-mujoco-pair"
+arms = ["left", "right"]
+
+# Facing each other, 60 cm apart, with the pyramid halfway. Must match BASES in demos/cups/layout.py.
+[base_poses.left]
+position_meters = [0.0, 0.0, 0.0]
+
+[base_poses.right]
+position_meters = [0.6, 0.0, 0.0]
+yaw_radians = 3.141592653589793

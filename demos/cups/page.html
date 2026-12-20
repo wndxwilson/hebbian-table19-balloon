@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cup pyramid</title>
+<style>
+  body { margin: 0; background: #16181d; color: #e9e9ea; font: 16px/1.45 system-ui, sans-serif; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding: 20px; max-width: 1500px; margin: auto; }
+  img { width: 100%; border-radius: 6px; background: #000; aspect-ratio: 16/9; object-fit: contain; }
+  h1 { font-size: 26px; margin: 0 0 14px; font-variant-numeric: tabular-nums; }
+  button { font: inherit; padding: 12px 16px; border: 0; border-radius: 6px; background: #333843; color: inherit; cursor: pointer; }
+  button:hover { background: #414856; } button:focus-visible { outline: 3px solid #8fb4ff; }
+  #goals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #stop { width: 100%; background: #c62f2a; font-weight: 700; font-size: 20px; margin: 14px 0 8px; }
+  .row { display: flex; gap: 8px; } .row button { flex: 1; }
+  ol { list-style: none; padding: 0; margin: 18px 0 0; font-size: 14px; color: #b9bcc4; font-variant-numeric: tabular-nums; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+<main>
+  <img id="view" alt="Live view of the arm and cups">
+  <section>
+    <h1 id="headline">Connecting…</h1>
+    <div id="goals"></div>
+    <button id="stop" data-do="stop">STOP</button>
+    <div class="row"><button data-do="resume">Resume</button><button data-do="knock" id="knock" hidden>Knock a cup</button></div>
+    <p id="arms"></p>
+    <ol id="log"></ol>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const send = what => fetch("/" + what, { method: "POST", headers: { "X-Cups": "1" } });
+  document.addEventListener("click", e => { const d = e.target.dataset?.do; if (d) send(d); });
+  async function status() {
+    try {
+      const s = await (await fetch("/status")).json();
+      $("headline").textContent = s.headline || "Starting…";
+      $("knock").hidden = !s.sim;
+      if (!$("goals").children.length) for (const g of s.goals) {
+        const b = document.createElement("button"); b.textContent = "Build " + g; b.dataset.do = "goal/" + g; $("goals").append(b);
+      }
+      $("arms").textContent = Object.entries(s.arms || {}).map(([arm, doing]) => `${arm}: ${doing}`).join("   ·   ");
+      $("log").replaceChildren(...(s.log || []).slice().reverse().map(t => Object.assign(document.createElement("li"), { textContent: t })));
+    } catch { $("headline").textContent = "Connection lost"; }
+    setTimeout(status, 300);
+  }
+  const view = $("view");
+  const next = () => { view.src = "/view.jpg?" + Date.now(); };
+  view.onload = () => setTimeout(next, 60); view.onerror = () => setTimeout(next, 500);
+  next(); status();
+</script>
+</html>

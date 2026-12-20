@@ -1,0 +1,126 @@
+"""MuJoCo stand-in for the real arm: RUA's own simulator fixture plus one demo's table.
+
+RUA drives it exactly as it drives hardware. Only this process knows where things really
+are; the demo has to find them with the cameras. The control socket is for staged trouble, resets and scoring.
+"""
+import argparse
+import importlib
+import json
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+if sys.platform == "linux":
+    os.environ.setdefault("MUJOCO_GL", "egl")
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "third_party/rua/examples/mujoco_sim")]
+
+import cv2  # noqa: E402
+import mujoco  # noqa: E402
+from arm_config import load_server_arms  # noqa: E402
+from camera_server import CAMERA_SOCKET_NAME, CameraServer  # noqa: E402
+from scene import build_scene, camera_snapshot, command_delay_seconds, scene_name  # noqa: E402
+from settings import MujocoSettings  # noqa: E402
+from sim_plant import PlantArm, serve_plants  # noqa: E402
+
+ap = argparse.ArgumentParser()
+ap.add_argument("work", type=Path)
+ap.add_argument("--demo", required=True, help="the package whose scene.py describes the table")
+ap.add_argument("--record", type=Path, help="film to this MP4")
+args = ap.parse_args()
+demo = importlib.import_module(f"{args.demo}.scene")
+
+configs = load_server_arms(args.work)
+env = args.work / "environment.xml"
+env.write_text(demo.environment(tuple(configs)))
+FILM = demo.film_camera(tuple(configs))
+settings = MujocoSettings(environment=env, timestep_seconds=0.002)
+model, data = build_scene(configs, settings)
+scene = demo.Scene(model, data, tuple(configs))
+renderers = {}
+
+
+def image(camera):
+    w, h = demo.CAMERAS[camera][4:] if camera in demo.CAMERAS else (640, 480)
+    if (w, h) not in renderers:
+        renderers[w, h] = mujoco.Renderer(model, h, w)
+    r = renderers[w, h]
+    r.update_scene(camera_snapshot(model, data), camera=camera)
+    return cv2.cvtColor(r.render(), cv2.COLOR_RGB2BGR)
+
+
+cameras = CameraServer(args.work / CAMERA_SOCKET_NAME, [*(f"{a}_wrist" for a in configs), *demo.CAMERAS],
+                       lambda c: cv2.imencode(".jpg", image(c), [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes())
+
+
+ctl_path = args.work / "sim.ctl.sock"
+ctl_path.unlink(missing_ok=True)
+ctl = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+ctl.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)      # macOS allows only 2048 bytes a message otherwise
+ctl.bind(str(ctl_path))
+ctl.setblocking(False)
+
+video = None
+if args.record:
+    w, h = demo.CAMERAS[FILM][4:]
+    args.record.parent.mkdir(parents=True, exist_ok=True)
+    video = subprocess.Popen(
+        ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", "25",
+         "-i", "-", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe+empty_moov", str(args.record)], stdin=subprocess.PIPE)
+ticks, last = 0, 0.0
+
+
+def hud(img):
+    """The harness's own status line, drawn over the film."""
+    try:
+        s = json.loads((args.work / "status.json").read_text())
+    except (OSError, ValueError):
+        return img
+    x0, y = 24, 38
+    cv2.rectangle(img, (0, 0), (470, 60 + 26 * len(s["log"][-5:])), (28, 24, 22), -1)
+    cv2.putText(img, s["headline"], (x0, y), cv2.FONT_HERSHEY_SIMPLEX, .8, (255, 255, 255), 2, cv2.LINE_AA)
+    for line in s["log"][-5:]:
+        y += 26
+        cv2.putText(img, line[:56], (x0, y), cv2.FONT_HERSHEY_SIMPLEX, .5, (205, 205, 205), 1, cv2.LINE_AA)
+    return img
+
+
+def after_step():
+    global ticks, last
+    scene.step(data.time - last)
+    last = data.time
+    cameras.serve_pending()
+    try:
+        msg, sender = ctl.recvfrom(65536)
+        ctl.sendto(json.dumps(scene.control(json.loads(msg))).encode(), sender)
+    except BlockingIOError:
+        pass
+    ticks += 1
+    if video and ticks % 2 == 0:
+        video.stdin.write(hud(image(FILM)).tobytes())
+
+
+arms = {}
+for arm, c in configs.items():
+    joints = [scene_name(arm, n) for n in c.server.joint_names]
+    grip = scene_name(arm, settings.gripper_joint)
+    arms[arm] = PlantArm(
+        joint_names=joints, controller_joint_names=c.driven_joints, actuator_names=joints,
+        gripper_joint=grip, gripper_actuator=grip,
+        effort_per_newton_metre=c.simulation_model.effort_per_newton_metre(settings.rated_actuator_force),
+        reported_load_percent_per_radian_of_lead=c.reported_load_percent_per_radian_of_lead,
+        command_delay_seconds=command_delay_seconds(model, arm),
+        step_timeout_seconds=c.sim_plant.reply_timeout_seconds)
+image(FILM)  # compile shaders before real time starts
+print("simulated arm ready", flush=True)
+try:
+    serve_plants(model, data, arms, args.work, after_step=after_step)
+except KeyboardInterrupt:
+    pass
+finally:
+    cameras.close()
+    if video:
+        video.stdin.close()
+        video.wait()

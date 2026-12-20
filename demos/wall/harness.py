@@ -1,0 +1,145 @@
+"""Demo 1: take the block over the wall. If the gripper dies on the way, notice it and push the block around instead.
+
+    pixi run wall                       nothing goes wrong
+    pixi run wall --break-at lift       the gripper motor dies during the lift
+    pixi run wall --break-at lift --record out/wall.mp4
+"""
+import argparse
+import asyncio
+import json
+import sys
+import time
+from pathlib import Path
+
+from sim.link import SimLink
+from sim.start import Sim
+from so101.robot import Interrupted, MotionFailed, Rua
+
+from . import layout as L
+from .eyes import find_block
+from .monitor import gripper_works, holding, watch_grip
+from .planner import choose, push_route
+from .skills import Skills
+
+STAGES = ("start", "down", "lift", "carry")     # when a motor can be broken
+MOST_TRIES = 12                                 # skills started before giving up
+
+
+class Harness:
+    def __init__(self, rua, work, at_stage=lambda stage: None):
+        self.rua, self.robot, self.at_stage = rua, rua.robots[0], at_stage
+        self.skills = Skills(self.robot)
+        self.status, self.began, self.log = work / "status.json", time.monotonic(), []
+        self.abilities = {"grip", "push"}
+        self.used = []          # skills started, in order
+
+    def say(self, text):
+        line = f"{time.monotonic() - self.began:5.1f}s  {text}"
+        print(line, flush=True)
+        self.log.append(line)
+        can = "  ".join(f"{a}: {'OK' if a in self.abilities else 'BROKEN'}" for a in ("grip", "push"))
+        self.status.write_text(json.dumps({"headline": can, "log": self.log}))
+
+    async def look(self):
+        """Where the block is, or None after three pictures without a good view of it."""
+        await self.skills.out_of_view()
+        for _ in range(3):
+            if block := find_block(await self.rua.image("overhead")):
+                return block
+            await asyncio.sleep(.4)
+        return None
+
+    async def run(self):
+        """True once the camera sees the block inside the goal."""
+        self.say("goal: red block in the green square")
+        while True:
+            block = await self.look()
+            if block is None:
+                self.say("STOP: I can't see the block lying on the table")
+                return False
+            if max(abs(block[0] - L.GOAL[0]), abs(block[1] - L.GOAL[1])) < L.CLOSE:
+                self.say("DONE: the camera sees the block in the goal")
+                return True
+            skill = choose(self.abilities)
+            if skill is None or len(self.used) >= MOST_TRIES:
+                self.say("STOP: nothing I can still do gets it there")
+                return False
+            self.used.append(skill)
+            try:
+                if not await getattr(self, skill)(block):
+                    return False
+            except MotionFailed as error:
+                self.say(f"that move failed: {error}")
+                await self.skills.rise()
+
+    async def pick_and_place(self, block):
+        plan = self.skills.pick_poses(block, L.GOAL)
+        if plan is None:
+            self.say("can't reach it with a grip from here, so push")
+            self.abilities.discard("grip")
+            return True
+        here, there = plan
+        self.say("plan: grip it and lift it over the wall")
+        self.at_stage("start")
+        try:
+            await self.skills.pick(here, lambda: self.at_stage("down"))
+            if not await holding(self.robot):
+                raise Interrupted("the jaws closed on nothing")
+            async with watch_grip(self.robot):
+                self.at_stage("lift")
+                await self.skills.lift(here)
+                self.at_stage("carry")
+                await self.skills.carry(there)
+            await self.skills.let_go(there)
+        except Interrupted as trouble:
+            self.robot.clear_interrupts()
+            self.say(f"noticed: {trouble}")
+            await self.skills.rise()
+            works, seen = await gripper_works(self.robot)
+            if works:
+                self.say("the gripper still works: just a slip, try again")
+            else:
+                self.abilities.discard("grip")
+                self.say("told the jaws 0.8 0.3 0.8, they went " + " ".join(map(str, seen)))
+                self.say("the gripper is dead: cross it off")
+        return True
+
+    async def push(self, block):
+        jaw = await self.robot.opening()
+        path, poses = await asyncio.to_thread(push_route, block, lambda a, b: self.skills.push_poses(a, b, jaw))
+        if not poses:
+            self.say("STOP: no way to push it from there")
+            return False
+        self.say(f"plan: push it around the wall, {len(path)} push{'es' if len(path) > 1 else ''} to go")
+        await self.skills.push(poses)
+        return True
+
+
+async def main(args, sim):
+    link = SimLink(sim.work)
+
+    def at_stage(stage):
+        if stage == args.break_at:
+            asyncio.get_running_loop().call_later(args.delay, link, "break")
+    async with Rua(sim.arms) as rua:
+        harness = Harness(rua, sim.work, at_stage)
+        good = await harness.run()
+        await asyncio.sleep(1)
+    truth = link("state")
+    inside = max(abs(truth["block"][0] - L.GOAL[0]), abs(truth["block"][1] - L.GOAL[1])) < (L.GOAL_SIZE - L.SIZE) / 2
+    took = time.monotonic() - harness.began
+    print(f"RESULT {'GOOD' if good and inside else 'BAD'} said {good}, really inside {inside}, {took:.0f}s, "
+          f"skills {harness.used}, wall touched {truth['wall']:.1f}s, block {truth['block']}", flush=True)
+    return good and inside
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--break-at", choices=STAGES, help="kill the gripper motor at this stage; the arm is not told")
+    ap.add_argument("--delay", type=float, default=.3, help="seconds after the stage begins")
+    ap.add_argument("--port", type=int, default=8792)
+    ap.add_argument("--record", type=Path)
+    args = ap.parse_args()
+    with Sim("demos.wall", port=args.port, record=args.record) as sim:
+        ok = asyncio.run(main(args, sim))
+    sys.exit(not ok)

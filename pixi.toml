@@ -1,0 +1,91 @@
+[workspace]
+name = "hebbian-table19-balloon"
+channels = ["conda-forge"]
+platforms = [                                                       # what the hebbian-rua wheels need:
+    { name = "linux-glibc239", subdir = "linux-64", glibc = "2.39" },        # Ubuntu 24.04 or newer
+    { name = "mac-arm64", subdir = "osx-arm64", macos = "14.0" },         # Apple Silicon, macOS 14 or newer
+]
+
+[dependencies]
+python = "3.14.*"      # hebbian-rua 0.3.0 crashes on import with 3.12/3.13
+numpy = ">=2"
+ffmpeg = "*"
+
+[pypi-dependencies]
+hebbian-rua = { version = "==0.3.0", extras = ["openai"] }
+mujoco = ">=3.3"
+opencv-python-headless = ">=4.10,<5"   # 5.x has no ready-made package for macOS 14
+pillow = "*"
+cyclopts = ">=5.3.2"
+pytest = "*"
+
+# Only needed to build RUA's server from source. On a Mac the compiler is Apple's: run `xcode-select --install` once.
+[feature.build.dependencies]
+rust = "1.100.1.*"
+libprotobuf = "*"     # provides protoc
+libclang = ">=21"
+pkg-config = "*"
+cmake = "*"
+ninja = "*"
+make = "*"
+uv = "*"
+git = "*"
+
+[feature.build.target.linux-64.dependencies]
+clang = ">=21"
+clangxx = ">=21"
+mold = "*"
+libudev = "*"
+glib = "*"
+zlib = "*"
+pcre2 = "*"
+libffi = "*"
+libdrm = "*"
+xorg-libx11 = "*"
+xorg-libxfixes = "*"
+xorg-libxdamage = "*"
+xorg-libxrandr = "*"
+xorg-libxcomposite = "*"
+xorg-libxext = "*"
+libgl-devel = "*"
+libva = "*"
+
+[tasks]
+test = "python -m pytest -q tests"
+trial = "python -m demos.cups.trials"
+sim = "python -m demos.cups.app"
+real = "python -m demos.cups.app --real"
+blocks = "python -m demos.blocks.pick"
+wall = "python -m demos.wall.harness"
+
+[feature.build.tasks]
+build-rua = "./scripts/build_rua.sh"
+
+[feature.docs.dependencies]
+python = "3.14.*"
+
+[feature.docs.pypi-dependencies]
+zensical = "*"
+
+[feature.docs.tasks]
+docs = "zensical build --clean"
+serve = "zensical serve"
+
+# Settings live here. Keys never do: put them in a file called .env, which git ignores and pixi loads:
+#   TYPESAFE_API_KEY=...    switches on the Jev check
+#   OPENAI_API_KEY=...      switches on the OpenAI tie-break
+[activation]
+scripts = ["scripts/load_keys.sh"]
+
+[activation.env]
+JEV_MODEL = "jev-latest"        # Jev's docs show images with jev-preview; try it if this one refuses pictures
+OPENAI_MODEL = "gpt-6.3-astra"
+PYTHONPATH = "$PIXI_PROJECT_ROOT"
+
+[target.linux-64.activation.env]
+MUJOCO_GL = "egl"
+
+[environments]
+default = []
+build = { features = ["build"], no-default-feature = true }
+docs = { features = ["docs"], no-default-feature = true }

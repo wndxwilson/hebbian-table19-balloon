@@ -1,0 +1,8 @@
+.pixi/
+__pycache__/
+out/
+.env
+MUJOCO_LOG.TXT
+third_party/
+site/
+.cache/
