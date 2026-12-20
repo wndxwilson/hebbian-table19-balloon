@@ -6,10 +6,12 @@ are; the demo has to find them with the cameras. The control socket is for stage
 import argparse
 import importlib
 import json
+import math
 import os
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 if sys.platform == "linux":
@@ -29,6 +31,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("work", type=Path)
 ap.add_argument("--demo", required=True, help="the package whose scene.py describes the table")
 ap.add_argument("--record", type=Path, help="film to this MP4")
+ap.add_argument("--viewer", action="store_true")
 args = ap.parse_args()
 demo = importlib.import_module(f"{args.demo}.scene")
 
@@ -40,6 +43,11 @@ settings = MujocoSettings(environment=env, timestep_seconds=0.002)
 model, data = build_scene(configs, settings)
 scene = demo.Scene(model, data, tuple(configs))
 renderers = {}
+viewer = None
+
+
+class DemoFinished(Exception):
+    """Leave the plant loop once the harness has scored the result."""
 
 
 def image(camera):
@@ -98,6 +106,11 @@ def after_step():
     except BlockingIOError:
         pass
     ticks += 1
+    if viewer and ticks % 2 == 0:
+        if (args.work / "finished").exists():
+            raise DemoFinished
+        if viewer.is_running():
+            viewer.sync(state_only=True)
     if video and ticks % 2 == 0:
         video.stdin.write(hud(image(FILM)).tobytes())
 
@@ -114,12 +127,30 @@ for arm, c in configs.items():
         command_delay_seconds=command_delay_seconds(model, arm),
         step_timeout_seconds=c.sim_plant.reply_timeout_seconds)
 image(FILM)  # compile shaders before real time starts
+if args.viewer:
+    import mujoco.viewer
+
+    viewer = mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False)
+    # Start with the film's viewpoint, with a free camera so the user can orbit and zoom.
+    eye, target = demo.CAMERAS[FILM][:2]
+    dx, dy, dz = (b - a for a, b in zip(eye, target))
+    with viewer.lock():
+        viewer.cam.lookat[:] = target
+        viewer.cam.distance = math.dist(eye, target)
+        viewer.cam.azimuth = math.degrees(math.atan2(dy, dx))
+        viewer.cam.elevation = math.degrees(math.atan2(dz, math.hypot(dx, dy)))
+    viewer.sync()
 print("simulated arm ready", flush=True)
 try:
     serve_plants(model, data, arms, args.work, after_step=after_step)
+except DemoFinished:
+    while viewer.is_running():
+        time.sleep(.1)
 except KeyboardInterrupt:
     pass
 finally:
+    if viewer:
+        viewer.close()
     cameras.close()
     if video:
         video.stdin.close()

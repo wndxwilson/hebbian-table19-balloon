@@ -24,8 +24,9 @@ def die_with_parent():
 
 
 class Sim:
-    def __init__(self, demo, port=8792, record=None, work=None, arms=1):
+    def __init__(self, demo, port=8792, record=None, work=None, arms=1, viewer=False):
         self.arms = ARMS[arms]
+        self.viewer = viewer
         self.demo, self.port, self.record = demo, port, record
         # in /tmp because macOS refuses socket paths over 104 characters, and its own temporary folder is long
         self.work = Path(work or tempfile.mkdtemp(prefix="sim-", dir="/tmp"))
@@ -47,7 +48,11 @@ class Sim:
             stdout=self.logs[0], stderr=subprocess.STDOUT, cwd=ROOT / "third_party/rua", env=env,
             preexec_fn=die_with_parent))
         self.wait(lambda: (self.work / ".simulator-arms.json").exists() and all((self.work / f"{a}.json").exists() for a in self.arms))
-        command = [sys.executable, ROOT / "sim/run.py", self.work, "--demo", self.demo]
+        # On macOS mjpython keeps the main thread available for the native window.
+        python = Path(sys.executable).with_name("mjpython") if self.viewer and sys.platform == "darwin" else sys.executable
+        command = [python, ROOT / "sim/run.py", self.work, "--demo", self.demo]
+        if self.viewer:
+            command.append("--viewer")
         if self.record:
             command += ["--record", self.record]
         self.processes.append(subprocess.Popen(command, stdout=self.logs[1], stderr=subprocess.STDOUT, cwd=ROOT,
@@ -87,6 +92,13 @@ class Sim:
         raise SystemExit(f"The simulator did not start. See {self.work}/server.log and sim.log")
 
     def __exit__(self, *exc):
+        if self.viewer and exc and exc[0] is None:
+            print("Close the MuJoCo window to exit.", flush=True)
+            (self.work / "finished").touch()
+            try:
+                self.processes[-1].wait()
+            except KeyboardInterrupt:
+                pass
         for p in reversed(self.processes):
             if p.poll() is None:
                 p.send_signal(signal.SIGINT)

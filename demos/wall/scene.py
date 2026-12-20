@@ -1,4 +1,5 @@
 """The simulated table: one block, a wall, a goal, and a way to break a motor. sim/run.py loads this by the demo's name."""
+import mujoco
 import numpy as np
 
 from so101 import camera
@@ -21,6 +22,7 @@ def environment(arms=("arm",)):
     edges = "".join(f'<geom type="box" contype="0" conaffinity="0" rgba=".05 .55 .30 1" pos="{nums(p)}" size="{nums(s)}"/>'
                     for p, s in [((L.GOAL[0] + i * g, L.GOAL[1], 0), (t, g + t, .0006)) for i in (-1, 1)]
                     + [((L.GOAL[0], L.GOAL[1] + i * g, 0), (g + t, t, .0006)) for i in (-1, 1)])
+    turn = L.facing(*L.BLOCK) / 2
     cams = "".join(
         f'<camera name="{n}" pos="{nums(c[0])}" xyaxes="{nums(camera.axes(c)[0])} {nums(camera.axes(c)[1])}" fovy="{c[3]}"/>'
         for n, c in CAMERAS.items())
@@ -33,10 +35,10 @@ def environment(arms=("arm",)):
     <light pos="1.1 .4 1.4" dir="-.5 -.3 -1" diffuse=".2 .22 .28" castshadow="false"/>
     <geom name="table" type="box" size=".60 .46 .02" pos=".30 0 -.02" rgba=".80 .79 .76 1" friction=".6 .005 .0001"/>
     <geom type="plane" size="5 5 .1" pos="0 0 -.5" rgba=".11 .12 .15 1"/>
-    <geom name="wall" type="box" pos="{L.WALL_X} 0 {L.WALL_HEIGHT / 2}" rgba=".35 .42 .55 1"
-          size="{L.WALL_THICK / 2} {L.WALL_LENGTH / 2} {L.WALL_HEIGHT / 2}"/>
+    <geom name="wall" type="box" pos="{L.WALL_X} 0 {L.WALL_HEIGHT / 2}" rgba=".04 .04 .05 1"
+          size="{L.WALL_LENGTH / 2} {L.WALL_THICK / 2} {L.WALL_HEIGHT / 2}"/>
     {edges}{cams}
-    <body name="block" pos="{nums([*L.BLOCK, half])}"><freejoint name="block"/>
+    <body name="block" pos="{nums([*L.BLOCK, half])}" quat="{nums([np.cos(turn), 0, 0, np.sin(turn)])}"><freejoint name="block"/>
       <geom name="block" type="box" size="{half} {half} {half}" mass="{L.MASS}" condim="4" friction=".8 .003 .0005" rgba=".85 .12 .10 1"/>
     </body>
   </worldbody>
@@ -47,6 +49,12 @@ class Scene:
     """The block while the simulator runs. `control` answers sim/link.py: where things really are, and staged trouble.
     The demo is never told that a motor broke."""
     def __init__(self, model, data, arms):
+        # Set the simulator's initial pose and matching servo targets before RUA connects.
+        for joint, angle in L.START_JOINTS.items():
+            name = f"{arms[0]}_{joint}"
+            data.joint(name).qpos[0] = angle
+            data.actuator(name).ctrl[0] = angle
+        mujoco.mj_forward(model, data)
         self.model, self.data = model, data
         self.body, self.wall = model.body("block").id, model.geom("wall").id
         self.bumps = 0.0        # seconds that something has touched the wall

@@ -11,14 +11,17 @@ icon: lucide/box
 ## Scene
 
 ```text
-     ARM
+            ARM
 
-   [block]
- ═══ WALL ═══      both ends open
-   [ GOAL ]
+             ║
+   [block]   ║   [ GOAL ]
+             ║
+            WALL           pushes go around the far end
 ```
 
-Sizes and positions are in `demos/wall/layout.py`: one 25 mm block, a wall 5 cm high and 15 cm long, a 7 cm goal square.
+Sizes and positions are in `demos/wall/layout.py`: one 25 mm block on the left, a 7 cm goal square on the right.
+The wall between them is a black power bank, 60 × 90 × 20 mm, standing on its long edge (60 mm high) and pointing away
+from the arm. Its near end is 120 mm in front of the arm's base origin.
 `demos/blocks/` has 18 blocks on two sides of the arm, for stacking later.
 
 **Turn the blocks to face the arm.** Blocks in a straight grid tilt the jaws, and many picks failed.

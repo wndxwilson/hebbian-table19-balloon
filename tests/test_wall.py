@@ -6,10 +6,9 @@ import pytest
 
 from demos.wall import layout as L
 from demos.wall.planner import choose, hits_wall, push_route
-from demos.wall.skills import Skills
+from demos.wall.skills import OPEN, Skills
 
 SKILLS = Skills(robot=None)
-CLOSE_BEHIND = [(.278, .03), (.28, .013)]        # dropped just beyond the wall: the arm stops and says so
 
 
 def test_skill_follows_what_still_works():
@@ -18,9 +17,7 @@ def test_skill_follows_what_still_works():
     assert choose(set()) is None
 
 
-@pytest.mark.parametrize("block", [L.BLOCK, (.16, .03), (.185, -.04), (.17, .12), (.30, .06),
-                                   (.295, .010), (.29, -.02),
-                                   *(pytest.param(b, marks=pytest.mark.xfail(reason="no room for the finger yet")) for b in CLOSE_BEHIND)])
+@pytest.mark.parametrize("block", [L.BLOCK, (.15, .10), (.19, .07), (.25, .05), (.245, -.02), (.21, -.10)])
 def test_a_dropped_block_can_be_pushed_to_the_goal(block):
     path, poses = push_route(block, SKILLS.push_poses)
     assert path and path[-1] == L.GOAL and poses, block
@@ -29,7 +26,8 @@ def test_a_dropped_block_can_be_pushed_to_the_goal(block):
 
 
 def test_pick_and_place_passes_over_the_wall():
-    here, there = SKILLS.pick_poses((*L.BLOCK, 0), L.GOAL)
+    here, there = SKILLS.pick_poses((*L.BLOCK, L.facing(*L.BLOCK)), L.GOAL)
+    assert not any(SKILLS.bumps_wall(q, OPEN) for q in (*here, *there))
     for t in np.linspace(0, 1, 20):
         q = here[0] + t * (there[0] - here[0])
         assert not SKILLS.bumps_wall(q, .3)

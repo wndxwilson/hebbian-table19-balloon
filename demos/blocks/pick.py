@@ -1,6 +1,6 @@
 """Shows the 18 blocks in the simulator and picks one up.
 
-    pixi run blocks                      one arm, picture in out/blocks.png
+    pixi run blocks --block red0         one arm, picture in out/blocks.png
     pixi run blocks --arms 2 --record out/blocks.mp4
 """
 import argparse
@@ -65,9 +65,10 @@ if __name__ == "__main__":
     ap.add_argument("--block", default="red0", choices=L.NAMES)
     ap.add_argument("--arms", type=int, default=1, choices=(1, 2))
     ap.add_argument("--port", type=int, default=8792)
+    ap.add_argument("--viewer", action=argparse.BooleanOptionalAction, help="show the live MuJoCo window")
     ap.add_argument("--picture", type=Path, default=Path("out/blocks.png"))
     ap.add_argument("--record", type=Path)
     args = ap.parse_args()
-    with Sim("demos.blocks", port=args.port, record=args.record, arms=args.arms) as sim:
+    with Sim("demos.blocks", port=args.port, record=args.record, arms=args.arms, viewer=args.viewer) as sim:
         good = asyncio.run(main(args, sim))
     sys.exit(not good)

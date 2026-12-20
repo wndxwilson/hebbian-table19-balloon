@@ -22,7 +22,7 @@ PITCHES = np.radians([88, 84, 80, 76, 72, 68, 64, 60])
 class Skills:
     def __init__(self, robot, speed=1.6):
         self.robot, self.speed = robot, speed
-        half = (L.WALL_THICK / 2 + .003, L.WALL_LENGTH / 2 + .003, L.WALL_HEIGHT / 2 + .002)
+        half = (L.WALL_LENGTH / 2 + .003, L.WALL_THICK / 2 + .003, L.WALL_HEIGHT / 2 + .002)
         self.model = arm_model([("wall", (L.WALL_X, 0, L.WALL_HEIGHT / 2), half)])
         self.ik, self.ghost = ArmIK(self.model), mujoco.MjData(self.model)
         self.wall = self.model.geom("wall").id
@@ -58,7 +58,7 @@ class Skills:
         """Poses at the block and at the goal with one hand pitch for both, because a held block can't change pitch."""
         for pitch in PITCHES[1:]:
             a, b = (grasp_box(self.ik, (x, y, L.SIZE / 2 + L.GRIP_UP), th, L.SIZE / 2, SIDE, L.PAN_X, CARRY, [pitch])
-                    for x, y, th in (block, (*goal, 0)))
+                    for x, y, th in (block, (*goal, L.facing(*goal))))
             if a and b:
                 return a, b
         return None

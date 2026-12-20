@@ -30,14 +30,18 @@ pixi run build-rua
 
 | Command | What you get |
 | --- | --- |
-| `pixi run blocks` | picks up one block, pictures in `out/` |
-| `pixi run blocks --block green4 --arms 2` | another block, two arms |
+| `pixi run blocks` | watch the arm move the red block over the black wall from left to right in MuJoCo |
+| `pixi run blocks --block green4 --arms 2` | picks one of 18 blocks with two arms |
 | `pixi run wall` | lifts a block over the wall |
 | `pixi run wall --break-at lift` | the gripper motor dies during the lift; the arm is not told |
 | `pixi run sim` | the cup demo, control page at <http://127.0.0.1:8800> |
 | `pixi run trial --seed 1 --knock` | one scored cup build |
 | `pixi run test` | unit tests |
 | `pixi run serve` | this site, with live reload |
+
+On a desktop, `pixi run blocks` keeps the final view open until you close the window. Use
+`pixi run blocks --no-viewer` for an offscreen run. The wall transfer saves `out/blocks.png` and
+`out/blocks_final.png`.
 
 ## Keys
 

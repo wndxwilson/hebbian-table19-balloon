@@ -42,7 +42,8 @@ git clone git@github.com:wndxwilson/hebbian-table19-balloon.git
 cd hebbian-table19-balloon
 pixi run build-rua     # once, about 5 minutes
 pixi run test          # quick check
-pixi run blocks        # pick up a block
+pixi run blocks        # move the red block over the wall from left to right
+pixi run blocks --block red0  # pick one of 18 blocks
 pixi run wall          # lift a block over the wall
 pixi run sim           # cup demo at http://127.0.0.1:8800
 pixi run serve         # the docs

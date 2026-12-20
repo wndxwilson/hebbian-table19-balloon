@@ -6,7 +6,7 @@ import numpy as np
 from . import layout as L
 
 SLIDE = L.SIZE / 2 + .003           # the block's middle may pass this close to the wall
-ROOM = .035                         # but the path turns corners this far from the wall's end
+ROOM = .035                         # but the path turns corners this far from the wall's far end
 
 
 def choose(abilities):
@@ -21,7 +21,7 @@ def choose(abilities):
 def hits_wall(a, b, margin):
     """Does the straight line from a to b come within `margin` of the wall?"""
     a, b = np.array(a[:2], float), np.array(b[:2], float)
-    half = np.array([L.WALL_THICK, L.WALL_LENGTH]) / 2 + margin
+    half = np.array([L.WALL_LENGTH, L.WALL_THICK]) / 2 + margin
     for t in np.linspace(0, 1, 60):
         if np.all(np.abs(a + t * (b - a) - [L.WALL_X, 0]) < half):
             return True
@@ -29,9 +29,10 @@ def hits_wall(a, b, margin):
 
 
 def push_paths(block, goal=L.GOAL):
-    """Every sensible route for the block to the goal as straight pushes, shortest first. Each is a list of points."""
-    side = L.WALL_LENGTH / 2 + ROOM
-    middles = [(x, s * side) for s in (1, -1) for x in (block[0], L.BLOCK[0], L.GOAL[0])]
+    """Every sensible route for the block to the goal as straight pushes, shortest first. Each is a list of points.
+    Only around the wall's far end: the near end is too close to the arm's base."""
+    far = L.WALL_X + L.WALL_LENGTH / 2 + ROOM
+    middles = [(far, y) for y in (block[1], L.BLOCK[1], L.GOAL[1])]
     found = []
     for n in range(4):
         for middle in itertools.permutations(middles, n):

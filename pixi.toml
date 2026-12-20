@@ -56,7 +56,7 @@ viewer = "python -m website.server"
 trial = "python -m demos.cups.trials"
 sim = "python -m demos.cups.app"
 real = "python -m demos.cups.app --real"
-blocks = "python -m demos.blocks.pick"
+blocks = "python scripts/blocks.py"
 wall = "python -m demos.wall.harness"
 
 [feature.build.tasks]

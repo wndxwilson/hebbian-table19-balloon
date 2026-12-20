@@ -11,6 +11,8 @@ import sys
 import time
 from pathlib import Path
 
+import cv2
+
 from sim.link import SimLink
 from sim.start import Sim
 from so101.robot import Interrupted, MotionFailed, Rua
@@ -51,7 +53,7 @@ class Harness:
 
     async def run(self):
         """True once the camera sees the block inside the goal."""
-        self.say("goal: red block in the green square")
+        self.say("goal: move the red block from the left to the green square on the right")
         while True:
             block = await self.look()
             if block is None:
@@ -123,10 +125,21 @@ async def main(args, sim):
             asyncio.get_running_loop().call_later(args.delay, link, "break")
     async with Rua(sim.arms) as rua:
         harness = Harness(rua, sim.work, at_stage)
-        good = await harness.run()
+        if args.picture:
+            args.picture.parent.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(args.picture), await rua.image("side"))
+        try:
+            good = await harness.run()
+        except MotionFailed as error:
+            harness.say(f"STOP: {error}")
+            good = False
         await asyncio.sleep(1)
+        if args.picture:
+            final = args.picture.with_stem(args.picture.stem + "_final")
+            cv2.imwrite(str(final), await rua.image("side"))
     truth = link("state")
     inside = max(abs(truth["block"][0] - L.GOAL[0]), abs(truth["block"][1] - L.GOAL[1])) < (L.GOAL_SIZE - L.SIZE) / 2
+    inside = inside and abs(truth["block"][2] - L.SIZE / 2) < L.TABLE_TOLERANCE
     took = time.monotonic() - harness.began
     print(f"RESULT {'GOOD' if good and inside else 'BAD'} said {good}, really inside {inside}, {took:.0f}s, "
           f"skills {harness.used}, wall touched {truth['wall']:.1f}s, block {truth['block']}", flush=True)
@@ -138,8 +151,10 @@ if __name__ == "__main__":
     ap.add_argument("--break-at", choices=STAGES, help="kill the gripper motor at this stage; the arm is not told")
     ap.add_argument("--delay", type=float, default=.3, help="seconds after the stage begins")
     ap.add_argument("--port", type=int, default=8792)
+    ap.add_argument("--viewer", action=argparse.BooleanOptionalAction, help="show the live MuJoCo window")
+    ap.add_argument("--picture", type=Path, help="save the initial view and a _final picture after the transfer")
     ap.add_argument("--record", type=Path)
     args = ap.parse_args()
-    with Sim("demos.wall", port=args.port, record=args.record) as sim:
+    with Sim("demos.wall", port=args.port, record=args.record, viewer=args.viewer) as sim:
         ok = asyncio.run(main(args, sim))
     sys.exit(not ok)
