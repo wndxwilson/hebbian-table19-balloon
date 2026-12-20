@@ -51,6 +51,8 @@ libgl-devel = "*"
 libva = "*"
 
 [tasks]
+setup = { depends-on = [{ task = "build-rua", environment = "build" }, "test"] }
+check-runtime = "python -c 'import mujoco, so101.robot'"
 test = "python -m pytest -q tests"
 viewer = "python -m website.server"
 trial = "python -m demos.cups.trials"
@@ -60,7 +62,8 @@ blocks = "python scripts/blocks.py"
 wall = "python -m demos.wall.harness"
 
 [feature.build.tasks]
-build-rua = "./scripts/build_rua.sh"
+# The asset helpers in build_rua.sh use Python from the default environment.
+build-rua = { cmd = "./scripts/build_rua.sh", depends-on = [{ task = "check-runtime", environment = "default" }] }
 
 [feature.docs.dependencies]
 python = "3.14.*"

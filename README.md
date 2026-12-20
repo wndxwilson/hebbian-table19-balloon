@@ -11,6 +11,16 @@ Built at the Physical AI Hackathon (Hebbian Robotics × OpenAI), 20/12/2026.
 | **Cups** `demos/cups`: two arms build a pyramid and rebuild it when knocked ([video](media/two_arms.mp4)) | works |
 | **Blocks** `demos/blocks`: 18 blocks to pick from | picking works |
 
+## Start
+
+Follow the [setup guide](docs/quickstart.md) for Linux or Apple Silicon Macs.
+Once you have [Pixi](https://pixi.sh), run these commands from the repository root.
+
+```bash
+pixi run --locked setup   # install the environments, build RUA and run the tests
+pixi run blocks           # move the red block over the wall in MuJoCo
+```
+
 ## SO-101 viewer
 
 Install [Pixi](https://pixi.sh) and run these commands from the repository root.
@@ -32,23 +42,5 @@ In **Live**, click the wrist feed to expand it. Press Esc to exit fullscreen. Si
 
 If your account has multiple robots, run `pixi run rua arms robots` to find the ID.
 Replace `ROBOT_ID` in `RUA_ROBOT=ROBOT_ID pixi run viewer` to start the viewer for that robot.
-
-## Start
-
-Install [pixi](https://pixi.sh). On a Mac (Apple Silicon, macOS 14 or newer) also run `xcode-select --install` once. Then:
-
-```bash
-git clone git@github.com:wndxwilson/hebbian-table19-balloon.git
-cd hebbian-table19-balloon
-pixi run build-rua     # once, about 5 minutes
-pixi run test          # quick check
-pixi run blocks        # move the red block over the wall from left to right
-pixi run blocks --block red0  # pick one of 18 blocks
-pixi run wall          # lift a block over the wall
-pixi run sim           # cup demo at http://127.0.0.1:8800
-pixi run serve         # the docs
-```
-
-The Mac setup has not been tried on a real Mac yet.
 
 Docs are in [`docs/`](docs/index.md). Rules for AI coding agents are in [`AGENTS.md`](AGENTS.md).
