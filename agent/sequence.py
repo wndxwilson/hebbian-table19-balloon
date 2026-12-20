@@ -130,7 +130,39 @@ class Sequence:
             async with sequence_arm(SETTINGS, n, steps) as (robot, identity):
                 _, jaw, q, _ = await robot.gripper_feedback()
                 self.starts[n] = (q, jaw, identity)
-            await asyncio.to_thread(self.check, self.cal[n], q, jaw, steps)
+            for step in steps:
+                if step.kind == "open":
+                    try:
+                        await asyncio.to_thread(self.check, self.cal[n], q, jaw, [step])
+                    except MotionFailed:
+                        # Find the widest opening whose entire jaw path stays clear.
+                        await asyncio.to_thread(self.check, self.cal[n], q, jaw,
+                                                [step._replace(fraction=jaw)])
+                        low, high = jaw, step.fraction
+                        if high <= low:
+                            raise
+                        for _ in range(12):
+                            middle = (low + high) / 2
+                            try:
+                                await asyncio.to_thread(self.check, self.cal[n], q, jaw,
+                                                        [step._replace(fraction=middle)])
+                                low = middle
+                            except MotionFailed:
+                                high = middle
+                        if low - jaw < math.radians(1) / self.cal[n]["span"]:
+                            raise MotionFailed(f"Step {step.row} · Arm {n} cannot open further from this pose.")
+                        safe = max(jaw, low - math.radians(.3) / self.cal[n]["span"])
+                        adjusted = step._replace(fraction=safe)
+                        self.steps[step.row - 1] = adjusted
+                        self.groups[n][self.groups[n].index(step)] = adjusted
+                        step = adjusted
+                        self.say(f"Step {step.row} · Arm {n} open clamped to "
+                                 f"{math.degrees(safe*self.cal[n]['span']):.1f}°.")
+                await asyncio.to_thread(self.check, self.cal[n], q, jaw, [step])
+                if step.kind == "move":
+                    q = step.joints
+                else:
+                    jaw = step.fraction
 
     async def execute(self):
         openings, last_close = {}, {}
