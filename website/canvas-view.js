@@ -20,18 +20,6 @@ export function canvasViewer(canvas) {
     camera.updateMatrixWorld()
     view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     ctx.clearRect(-1,-1,2,2)
-    ctx.strokeStyle = '#8a9db82e'
-    ctx.beginPath()
-    for (let i=-9; i<=9; i++) {
-      for (const axis of [0,1]) {
-        const p = new T.Vector3().setComponent(axis,i*.05)
-        const a = p.clone().setComponent(1-axis,-.45).applyMatrix4(view)
-        const b = p.setComponent(1-axis,.45).applyMatrix4(view)
-        ctx.moveTo(a.x,a.y)
-        ctx.lineTo(b.x,b.y)
-      }
-    }
-    ctx.stroke()
     const faces = []
     scene.traverseVisible(node => {
       if (!node.isMesh || node.material.isShaderMaterial || node.material.isShadowMaterial) return

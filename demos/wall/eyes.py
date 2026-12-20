@@ -1,4 +1,4 @@
-"""Finds the red block in the overhead picture. No AI: the block is the only red thing on the table."""
+"""Find the yellow block in the overhead picture, excluding the green goal."""
 import cv2
 import numpy as np
 
@@ -12,8 +12,8 @@ CAM = L.CAMERAS["overhead"]
 def find_block(img):
     """(x, y, heading) of the block, or None if it is hidden or not lying flat on the table."""
     h, s, v = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
-    red = (((h < 9) | (h > 170)) & (s > 120) & (v > 45)).astype(np.uint8)
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(red)
+    yellow = ((h >= 19) & (h <= 36) & (s > 100) & (v > 65)).astype(np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(yellow)
     if n < 2:
         return None
     i = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))

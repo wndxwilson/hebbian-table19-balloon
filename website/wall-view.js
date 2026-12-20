@@ -1,190 +1,182 @@
 import * as T from 'three'
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { loadArm } from './arm.js'
 
-const stage = document.querySelector('#stage')
-const canvas = stage.querySelector('canvas')
-const message = stage.querySelector('#load-text')
-const indicator = stage.querySelector('#feed')
+const feed = document.querySelector('#feed')
+const ctx = feed.getContext('2d')
+const robot = document.querySelector('#robot')
+const button = document.querySelector('#break')
+const cameraState = document.querySelector('#camera .state')
+const cameraMessage = document.querySelector('#camera .waiting span')
+const armState = document.querySelector('#arm .state')
+const armMessage = document.querySelector('#arm .waiting')
+const timeout = 2000
 
-function feed(text, state='') {
-  if (indicator.textContent !== text) indicator.textContent = text
-  indicator.className = 'chip ' + state
+function label(element, text, mode='') {
+  if (element.textContent !== text) element.textContent = text
+  if (element.dataset.mode !== mode) element.dataset.mode = mode
 }
 
-function makeScene(layout) {
-  const scene = new T.Scene()
-  const sun = new T.DirectionalLight(0xfff4e6, 2.45)
-  sun.position.set(.45, -.29, 1)
-  sun.castShadow = true
-  sun.shadow.mapSize.set(1024, 1024)
-  Object.assign(sun.shadow.camera, {left:-.47,right:.47,top:.47,bottom:-.47,near:.2,far:2})
-  sun.shadow.normalBias = .0005
-  sun.shadow.bias = -.00018
-  const rim = new T.DirectionalLight(0xe5eeff, 2)
-  rim.position.set(-.5,.8,.42)
-  scene.add(sun, rim, new T.HemisphereLight(0xe5edff, 0xc8c1b8, 1.65))
-
-  const floor = new T.Mesh(new T.PlaneGeometry(6,6), new T.ShadowMaterial({opacity:.48,depthWrite:false}))
-  floor.receiveShadow = true
-  scene.add(floor)
-  const grid = new T.Mesh(new T.PlaneGeometry(2,2), new T.ShaderMaterial({
-    transparent:true, depthWrite:false,
-    vertexShader:`
-      varying vec2 point;
-      void main() {
-        point = position.xy;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
-      }`,
-    fragmentShader:`
-      varying vec2 point;
-      void main() {
-        vec2 grid = point * 20.;
-        vec2 dist = abs(fract(grid-.5)-.5) / fwidth(grid);
-        float line = 1. - smoothstep(.0,1.,min(dist.x,dist.y));
-        float fade = 1. - smoothstep(.19,.71,length(point-vec2(.10,0.)));
-        gl_FragColor = vec4(.61,.66,.76,.18*line*fade);
-      }`
-  }))
-  scene.add(grid)
-
-  function solid(size, color) {
-    const mesh = new T.Mesh(new T.BoxGeometry(...size), new T.MeshStandardMaterial({color,roughness:.58}))
-    mesh.castShadow = mesh.receiveShadow = true
-    scene.add(mesh)
-    return mesh
-  }
-  const wall = solid(layout.wall, 0x272b33)
-  wall.position.set(layout.wallX, 0, layout.wall[2]/2)
-  wall.add(new T.LineSegments(new T.EdgesGeometry(wall.geometry), new T.LineBasicMaterial({color:0x777d88})))
-  const block = solid(Array(3).fill(layout.size), 0xee252a)
-  block.material.emissive.setHex(0x620506)
-  const s = layout.goalSize, g = s / 2
-  const target = new T.Mesh(new T.PlaneGeometry(s,s),
-    new T.MeshBasicMaterial({color:0x2bec89,transparent:true,opacity:.24}))
-  target.position.set(...layout.goal, .0002)
-  scene.add(target)
-  for (const i of [-1,1]) {
-    for (const vertical of [true,false]) {
-      const line = new T.Mesh(new T.BoxGeometry(s+.004,.004,.0012),
-        new T.MeshBasicMaterial({color:0x49ef95}))
-      line.rotation.z = vertical ? Math.PI/2 : 0
-      line.position.set(vertical ? i*g : 0, vertical ? 0 : i*g, .0001)
-      target.add(line)
-    }
-  }
-  return {scene, block}
+function current(run, stream) {
+  return performance.now() - run[stream] < timeout
 }
 
-function setCamera(camera, draw, renderer) {
-  const orbit = new OrbitControls(camera, canvas)
-  orbit.minDistance = .12
-  orbit.maxDistance = 1.65
-  orbit.maxPolarAngle = Math.PI/2 - .025
-  orbit.enablePan = false
-  const angles = stage.querySelectorAll('[data-angle]')
-  let preset = 'overview'
-  function position(name) {
-    preset = name
-    const top = name === 'top', close = name === 'close'
-    orbit.target.set(top || close ? .16 : .116, 0, top ? .05 : close ? .062 : .125)
-    const direction = top ? [-.001,0,1] : close ? [1,-.18,.8] : [1,-.75,.82]
-    const distance = top ? .82 : close ? .485 : .9
-    camera.position.set(...direction).normalize()
-      .multiplyScalar(distance * Math.max(1, .94/camera.aspect)).add(orbit.target)
-    orbit.update()
-    angles.forEach(b => b.setAttribute('aria-pressed', b.dataset.angle === name))
-  }
-  orbit.addEventListener('change', draw)
-  orbit.addEventListener('start', () => {
-    preset = null
-    angles.forEach(b => b.setAttribute('aria-pressed', false))
-  })
-  angles.forEach(b => b.onclick = () => position(b.dataset.angle))
-  const expand = stage.querySelector('#expand')
-  expand.onclick = () => {
-    const expanded = stage.classList.toggle('expanded')
-    expand.title = expanded ? 'Collapse viewer' : 'Expand viewer'
-    expand.setAttribute('aria-label', expand.title)
-    expand.querySelector('path').setAttribute('d', expanded ?
-      'M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5' : 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5')
-  }
-  window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && stage.classList.contains('expanded')) expand.click()
-  })
-  new ResizeObserver(() => {
-    camera.aspect = canvas.clientWidth / canvas.clientHeight
-    camera.updateProjectionMatrix()
-    renderer.setSize(canvas.clientWidth,canvas.clientHeight,false)
-    if (preset) position(preset)
-    draw()
-  }).observe(canvas)
+function finished(state) {
+  return state.phase === 'finished' || state.phase === 'error'
 }
 
-// Keep a small buffer of actual simulation samples so camera motion and pose
-// updates stay smooth between requests. Never extrapolate past the last sample.
-function follow(preview, place) {
-  let run, phase, timer, frame, lastUpdate, clock
-  let samples = []
-  function animate(now) {
-    const t = (now - clock)/1000
-    while (samples.length > 1 && samples[1].t <= t) samples.shift()
-    const [a,b] = samples
-    if (b) {
-      place(a, b, Math.max(0, (t-a.t)/(b.t-a.t)))
-      frame = requestAnimationFrame(animate)
-    } else {
-      place(a)
-      frame = null
-    }
+function showStream(element, stream, run, state) {
+  if (state?.offline) return label(element, 'Reconnecting', 'waiting')
+  if (!state) return label(element, 'Connecting')
+  if (!run) return label(element, 'Standby')
+  if (finished(state)) return label(element, 'Ended')
+  if (current(run,stream)) return label(element, 'Live', 'live')
+  const starting = !run[stream] && (state.phase === 'starting' || performance.now() - run.liveAt < timeout)
+  label(element, starting ? 'Starting' : 'Reconnecting', 'waiting')
+}
+
+async function readImage(run) {
+  const response = await fetch('/api/feed.jpg?run=' + run.id, run.options())
+  if (response.status === 204) return
+  if (!response.ok) throw Error()
+  const id = response.headers.get('X-Frame-Id')
+  if (!id || id === run.imageId) return
+  const age = Number(response.headers.get('X-Frame-Age-Ms'))
+  const received = performance.now()
+  const image = await createImageBitmap(await response.blob())
+  try {
+    if (run.signal.aborted) return
+    ctx.drawImage(image, 0, 0, feed.width, feed.height)
+    feed.hidden = false
+    run.imageId = id
+    run.image = received - age
+  } finally {
+    image.close()
   }
-  async function poll(id) {
-    const done = ['finished','error'].includes(phase)
-    const after = samples.at(-1)?.t ?? -1
-    const start = performance.now()
+}
+
+async function readPose(run, place) {
+  const response = await fetch('/api/poses?run=' + run.id + '&after=' + run.t, run.options())
+  if (!response.ok) throw Error()
+  const frames = await response.json()
+  if (run.signal.aborted) return
+  const frame = frames.at(-1)
+  if (!frame || frame.t <= run.t || frame.joints.length !== 6 || !frame.joints.every(Number.isFinite)) return
+  place(frame.joints)
+  robot.hidden = false
+  armMessage.hidden = true
+  run.t = frame.t
+  run.pose = performance.now()
+}
+
+// Each stream has one in-flight request. A new run aborts both, including any
+// outstanding decodes. Neither repeated file reads nor old poses renew freshness.
+function follow(run, stream, read, state, render) {
+  async function tick() {
+    if (run.signal.aborted) return
+    const final = finished(state())
     try {
-      const response = await fetch('/api/poses?run=' + encodeURIComponent(id) + '&after=' + after,
-        {cache:'no-store',signal:AbortSignal.timeout(2500)})
-      if (!response.ok) throw Error()
-      const batch = await response.json()
-      if (run !== id) return
-      if (batch.length) {
-        lastUpdate = performance.now()
-        samples.push(...batch)
-        const end = samples.at(-1).t
-        const offset = lastUpdate - end*1000
-        // Re-sync on page load, tab resume, or a long stall.
-        if (clock == null || Math.abs(clock-offset) > 300 || clock < offset) clock = offset + 125
-        if (!frame) frame = requestAnimationFrame(animate)
-      }
-      if (done) {
-        feed(samples.length ? 'Final pose' : 'No data')
-        return
-      }
-      if (lastUpdate && performance.now()-lastUpdate < 1500) feed('Live','live')
-      else if (phase === 'starting') feed('Starting','working')
-      else feed('Waiting','working')
+      await read(run)
     } catch {
-      if (run !== id) return
-      feed('Reconnecting','working')
+      run[stream] = -Infinity
     }
-    timer = setTimeout(() => poll(id), phase === 'starting' ? 240 : Math.max(10, 88-(performance.now()-start)))
+    if (run.signal.aborted) return
+    render()
+    if (!final) setTimeout(tick, state().phase === 'starting' ? 210 : 85)
   }
-  return state => {
-    phase = state?.phase
-    const id = state?.run_id ?? null
-    if (id === run) return
-    run = id
-    clearTimeout(timer)
-    cancelAnimationFrame(frame)
-    samples = []
-    frame = clock = lastUpdate = null
-    place(preview)
-    if (id) {
-      feed('Starting','working')
-      poll(id)
-    } else feed('Ready')
+  tick()
+}
+
+export function startViewer(initialView, poll) {
+  let state, run, place, pending, uncertain, confirmed
+  function render() {
+    showStream(cameraState, 'image', run, state)
+    showStream(armState, 'pose', run, state)
+    if (feed.hidden) label(cameraMessage, state?.offline ? 'Reconnecting' : !run ? 'Waiting for run' :
+      finished(state) ? 'No frame available' : cameraState.textContent === 'Starting' ? 'Starting camera…' : 'Reconnecting')
+    if (robot.hidden && place) label(armMessage, finished(state) ? 'No pose available' : 'Waiting for pose…')
+    const sent = confirmed || state?.break_state === 'confirmed'
+    const sending = pending || state?.break_state === 'pending'
+    const unknown = uncertain || state?.break_state === 'unknown'
+    button.disabled = !run || sent || sending || unknown || state.offline || !state.can_break ||
+      state.phase !== 'live' || !current(run,'image') || !current(run,'pose')
+    button.classList.toggle('confirmed', !!sent)
+    label(button.querySelector('span'), sent ? 'Gripper disabled' : unknown ? 'Unconfirmed' :
+      sending ? 'Sending…' : 'SABOTAGE GRIPPER')
   }
+  function connectPose() {
+    if (run) follow(run, 'pose', r => readPose(r, place), () => state, render)
+    else {
+      place.preview()
+      robot.hidden = false
+      armMessage.hidden = true
+    }
+  }
+  function update(next) {
+    state = next
+    if (state?.run_id !== run?.id && (state?.run_id || run)) {
+      run?.controller.abort()
+      pending = uncertain = confirmed = false
+      feed.hidden = robot.hidden = true
+      ctx.clearRect(0, 0, feed.width, feed.height)
+      run = null
+      if (state.run_id) {
+        const controller = new AbortController()
+        const signal = controller.signal
+        run = {
+          controller, signal, id:state.run_id, t:-1,
+          options:() => ({cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(timeout)])})
+        }
+        follow(run, 'image', readImage, () => state, render)
+      }
+      armMessage.hidden = false
+      if (place) connectPose()
+    }
+    if (run && state.phase === 'live') run.liveAt ??= performance.now()
+    render()
+  }
+
+  button.onclick = async () => {
+    render()
+    if (button.disabled) return
+    const target = run
+    pending = true
+    render()
+    try {
+      const response = await fetch('/api/break', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({run_id:target.id}),
+        signal:AbortSignal.timeout(6500)
+      })
+      const reply = await response.json()
+      if (target !== run) return
+      confirmed = response.ok && reply.break_state === 'confirmed'
+      uncertain = !confirmed && (response.ok || response.status >= 500)
+    } catch {
+      if (target === run) uncertain = true
+    } finally {
+      if (target === run) {
+        pending = false
+        // A rejected command can be a race with another tab. Recheck the
+        // server before re-enabling anything. Never retry the command.
+        state = {...state, can_break:false}
+        render()
+        poll()
+      }
+    }
+  }
+  window.addEventListener('console-state', event => update(event.detail))
+  update(initialView)
+  setInterval(render, 150) // Expire stalled streams even while requests are still pending.
+  async function load() {
+    try {
+      place = await createArm()
+      connectPose()
+    } catch (error) {
+      console.error(error)
+      label(armMessage, 'Reconnecting')
+      setTimeout(load, 2500)
+    }
+  }
+  load()
 }
 
 // Software WebGL can be slow with the small manufacturing details in the STL
@@ -218,54 +210,63 @@ function lightweightGeometry(geometry, density) {
   return shape
 }
 
-export async function startViewer(state) {
-  const gl = canvas.getContext('webgl2', {alpha:true,antialias:true})
+export async function createArm() {
+  const scene = new T.Scene()
+  const joints = []
+  const [layout] = await Promise.all([
+    fetch('/api/scene').then(r => r.json()),
+    loadArm(scene, joints)
+  ])
+  const gl = robot.getContext('webgl2', {alpha:true, antialias:true})
   const info = gl?.getExtension('WEBGL_debug_renderer_info')
   const software = info && /swiftshader|llvmpipe|software/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
   let renderer
   if (gl) {
-    renderer = new T.WebGLRenderer({canvas,context:gl,alpha:true,antialias:true})
+    renderer = new T.WebGLRenderer({canvas:robot, context:gl, alpha:true, antialias:true})
     renderer.setPixelRatio(software ? 1 : Math.min(devicePixelRatio, 2))
-    renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = software ? T.BasicShadowMap : T.PCFShadowMap
   } else {
     const {canvasViewer} = await import('./canvas-view.js')
-    renderer = canvasViewer(canvas)
+    renderer = canvasViewer(robot)
   }
-  const layout = await (await fetch('/api/scene')).json()
-  const {scene,block} = makeScene(layout)
-  const camera = new T.PerspectiveCamera(34,1,.01,8)
-  camera.up.set(0,0,1)
-  const joints = []
-  await loadArm(scene,joints,0xffbd1e)
   if (!gl || software) {
     const reduced = new Map()
     scene.traverse(node => {
       if (!node.isMesh || node.geometry.getAttribute('position').count < 1000) return
-      if (!reduced.has(node.geometry)) reduced.set(node.geometry,lightweightGeometry(node.geometry,gl ? 550 : 250))
+      if (!reduced.has(node.geometry)) reduced.set(node.geometry, lightweightGeometry(node.geometry,gl ? 550 : 250))
       node.geometry = reduced.get(node.geometry)
     })
   }
-  let pending
-  function draw() {
-    if (!pending) pending = requestAnimationFrame(() => {
-      pending = null
-      renderer.render(scene, camera)
-    })
-  }
-  const pos = new T.Vector3(), rot = new T.Quaternion()
-  const quaternion = (q,[w,x,y,z]) => q.set(x,y,z,w).normalize()
-  function place(a, b=a, f=0) {
-    joints.forEach(({child,axis}, i) => {
-      child.quaternion.setFromAxisAngle(axis, T.MathUtils.lerp(a.joints[i],b.joints[i],f))
-    })
-    block.position.fromArray(a.position).lerp(pos.fromArray(b.position),f)
-    quaternion(block.quaternion,a.quat).slerp(quaternion(rot,b.quat),f)
+
+  const key = new T.DirectionalLight(0xfff4df, 2.5)
+  key.position.set(.4,-.5,.95)
+  const rim = new T.DirectionalLight(0xe0eeff, 2.4)
+  rim.position.set(-.5,.65,.5)
+  scene.add(key, rim, new T.HemisphereLight(0xf1f6ff, 0xc3c8d0, 1.85))
+
+  const camera = new T.OrthographicCamera(-1,1,1,-1,.01,6)
+  camera.up.set(0,0,1)
+  camera.position.set(.83,-.95,.705)
+  camera.lookAt(.09,.015,.201)
+  const draw = () => renderer.render(scene, camera)
+  new ResizeObserver(() => {
+    const {clientWidth:w,clientHeight:h} = robot
+    if (!w || !h) return
+    const aspect = w / h
+    const half = Math.max(.253, .25/aspect)
+    Object.assign(camera, {top:half,bottom:-half,left:-half*aspect,right:half*aspect})
+    camera.updateProjectionMatrix()
+    renderer.setSize(w,h,false)
+    draw()
+  }).observe(robot)
+
+  let last
+  function place(angles) {
+    // Avoid rerendering subpixel servo jitter on software graphics.
+    if ((software || !gl) && last && angles.every((v,i) => Math.abs(v-last[i]) < .001)) return
+    last = angles
+    joints.forEach(({child,axis}, i) => child.quaternion.setFromAxisAngle(axis,angles[i]))
     draw()
   }
-  setCamera(camera,draw,renderer)
-  const update = follow(layout.preview, place)
-  window.addEventListener('console-state', event => update(event.detail))
-  update(state)
-  message.hidden = true
+  place.preview = () => place(layout.preview.joints)
+  return place
 }

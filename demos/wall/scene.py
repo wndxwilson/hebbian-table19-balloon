@@ -33,13 +33,13 @@ def environment(arms=("arm",)):
   <worldbody>
     <light pos="-.2 -.9 1.5" dir=".35 .6 -1" diffuse=".65 .63 .6"/>
     <light pos="1.1 .4 1.4" dir="-.5 -.3 -1" diffuse=".2 .22 .28" castshadow="false"/>
-    <geom name="table" type="box" size=".60 .46 .02" pos=".30 0 -.02" rgba=".80 .79 .76 1" friction=".6 .005 .0001"/>
+    <geom name="table" type="box" size=".60 .46 .02" pos=".30 0 -.02" rgba=".57 .59 .63 1" friction=".6 .005 .0001"/>
     <geom type="plane" size="5 5 .1" pos="0 0 -.5" rgba=".11 .12 .15 1"/>
     <geom name="wall" type="box" pos="{L.WALL_X} 0 {L.WALL_HEIGHT / 2}" rgba=".04 .04 .05 1"
           size="{L.WALL_LENGTH / 2} {L.WALL_THICK / 2} {L.WALL_HEIGHT / 2}"/>
     {edges}{cams}
     <body name="block" pos="{nums([*L.BLOCK, half])}" quat="{nums([np.cos(turn), 0, 0, np.sin(turn)])}"><freejoint name="block"/>
-      <geom name="block" type="box" size="{half} {half} {half}" mass="{L.MASS}" condim="4" friction=".8 .003 .0005" rgba=".85 .12 .10 1"/>
+      <geom name="block" type="box" size="{half} {half} {half}" mass="{L.MASS}" condim="4" friction=".8 .003 .0005" rgba="1 .82 .025 1"/>
     </body>
   </worldbody>
 </mujoco>"""
@@ -49,6 +49,9 @@ class Scene:
     """The block while the simulator runs. `control` answers sim/link.py: where things really are, and staged trouble.
     The demo is never told that a motor broke."""
     def __init__(self, model, data, arms):
+        # The stock yellow arm otherwise appears in the same colour mask as the block.
+        shells = (model.geom_type == mujoco.mjtGeom.mjGEOM_MESH) & (model.geom_rgba[:, 0] > .9)
+        model.geom_rgba[shells, :3] = (1, .34, .065)
         # Set the simulator's initial pose and matching servo targets before RUA connects.
         for joint, angle in L.START_JOINTS.items():
             name = f"{arms[0]}_{joint}"

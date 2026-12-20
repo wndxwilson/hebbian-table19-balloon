@@ -13,6 +13,7 @@ import os
 import signal
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 import cv2
@@ -38,6 +39,8 @@ class Harness:
         self.status, self.began, self.log = work / "status.json", time.monotonic(), []
         self.abilities = {"grip", "push"}
         self.used = []          # skills started, in order
+        self.camera_free = asyncio.Event()
+        self.camera_free.set()
 
     def say(self, text):
         line = f"{time.monotonic() - self.began:5.1f}s  {text}"
@@ -50,14 +53,20 @@ class Harness:
         """Where the block is, or None after three pictures without a good view of it."""
         await self.skills.out_of_view()
         for _ in range(3):
-            if block := find_block(await self.rua.image("overhead")):
+            # Give the robot's own observation priority over the spectator.
+            self.camera_free.clear()
+            try:
+                image = await self.rua.image("overhead")
+            finally:
+                self.camera_free.set()
+            if block := find_block(image):
                 return block
             await asyncio.sleep(.4)
         return None
 
     async def run(self):
         """True once the camera sees the block inside the goal."""
-        self.say("goal: move the red block from the left to the green square on the right")
+        self.say("goal: move the yellow block into the green square")
         while True:
             block = await self.look()
             if block is None:
@@ -121,6 +130,30 @@ class Harness:
         return True
 
 
+def publish_frame(work, image):
+    """Publish a single complete picture, never a backlog or a partial JPEG."""
+    ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 89])
+    if ok:
+        temp = work / "side.tmp"
+        temp.write_bytes(jpeg.tobytes())
+        temp.replace(work / "side.jpg")
+
+
+async def side_camera(rua, work, camera_free):
+    """One request at a time, at most ten per second on the existing session."""
+    while True:
+        await camera_free.wait()
+        started = time.monotonic()
+        try:
+            image = await rua.image("side")
+            await asyncio.to_thread(publish_frame, work, image)
+        except Exception as error:
+            # Spectator camera failures must not interrupt the robot's own checks.
+            print(f"Side camera unavailable ({type(error).__name__})", file=sys.stderr)
+            await asyncio.sleep(.5)
+        await asyncio.sleep(max(.02, .1 - (time.monotonic() - started)))
+
+
 async def main(args, sim):
     link = SimLink(sim.work)
 
@@ -132,12 +165,21 @@ async def main(args, sim):
         if args.picture:
             args.picture.parent.mkdir(parents=True, exist_ok=True)
             cv2.imwrite(str(args.picture), await rua.image("side"))
+        feed = None
+        if os.environ.get("SIM_VIEWER_DATA") == "1":
+            feed = asyncio.create_task(side_camera(rua, sim.work, harness.camera_free))
         try:
-            good = await harness.run()
-        except MotionFailed as error:
-            harness.say(f"STOP: {error}")
-            good = False
-        await asyncio.sleep(1)
+            try:
+                good = await harness.run()
+            except MotionFailed as error:
+                harness.say(f"STOP: {error}")
+                good = False
+            await asyncio.sleep(1)
+        finally:
+            if feed:
+                feed.cancel()
+                with suppress(asyncio.CancelledError):
+                    await feed
         if args.picture:
             final = args.picture.with_stem(args.picture.stem + "_final")
             cv2.imwrite(str(final), await rua.image("side"))

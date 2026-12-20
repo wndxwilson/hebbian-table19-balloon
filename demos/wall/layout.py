@@ -28,7 +28,7 @@ GRIP_UP = 0.010                     # grip this far above the block's middle: an
 # Cameras: position, look-at point, image up, vertical field of view (degrees), width, height
 CAMERAS = {
     "overhead": ((0.30, 0, 0.95), (0.30, 0, 0), (1, 0, 0), 50, 960, 720),
-    "side": ((-0.12, 0, 0.72), (0.165, 0, 0.04), (0, 0, 1), 40, 1280, 720),  # left and right as seen by the arm
+    "side": ((.80, -.41, .61), (.115, .008, .174), (0, 0, 1), 39, 1280, 720),
 }
 
 

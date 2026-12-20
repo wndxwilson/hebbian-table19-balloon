@@ -5,12 +5,15 @@ import errno
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 import tomllib
+from contextlib import suppress
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from demos.wall.layout import VIEWER_PREVIEW
 from so101.robot import camera_frame, camera_names, cloud_reader, observe_arm, GRIPPER_SPAN
 from website.assets import CACHE, prepare
 from website.monitor import read_monitor
@@ -19,6 +22,7 @@ from website.usb import Overhead
 PUBLIC = Path(__file__).with_name("public")
 with (PUBLIC.parents[1] / "config.toml").open("rb") as file:
     SETTINGS = tomllib.load(file)
+ROBOT = os.getenv("RUA_ROBOT") or SETTINGS["robot"].get("cloud_robot")
 overhead = Overhead(SETTINGS["live_cameras"])
 analysis_lock = threading.Lock()
 model_lock = threading.Lock()
@@ -29,6 +33,7 @@ cameras = {}
 available = []
 camera_until = 0
 startup_lock = threading.Lock()
+asset_lock = threading.Lock()
 watching = False
 assets_ready = False
 
@@ -43,7 +48,8 @@ def start_cloud_reader():
 
 def ensure_assets():
     global assets_ready
-    with startup_lock:
+    # The first model download can take seconds. Keep live feedback responsive.
+    with asset_lock:
         if not assets_ready:
             prepare()
             assets_ready = True
@@ -146,16 +152,38 @@ async def watch():
     global latest, cameras, available, cloud_status
     while True:
         try:
-            async with cloud_reader() as client, asyncio.TaskGroup() as tasks:
+            async with cloud_reader(ROBOT) as client, asyncio.TaskGroup() as tasks:
                 tasks.create_task(watch_camera(client))
                 async for arm in observe_arm(client):
                     latest = frame(arm)
                     cloud_status = "Connected"
         except Exception as error:
             latest, cameras, available = None, {}, []
-            cloud_status = "Check RUA login or connection"
+            cloud_status = ("Sign in to RUA Cloud" if isinstance(error, subprocess.CalledProcessError)
+                            else "Check RUA login or connection")
             print(f"Cloud unavailable ({type(error).__name__}). Retrying in 5s.", flush=True)
             await asyncio.sleep(5)
+
+
+def live_sample(last_frame):
+    """Share the dashboard reader without starting USB capture or a model check."""
+    global camera_until
+    camera_until = time.monotonic() + 4
+    start_cloud_reader()
+    now = time.time()
+    arm = latest
+    if arm and abs(now - arm["sampled"] / 1000) > 2:
+        arm = None
+    name = SETTINGS["live_cameras"]["arm1"]
+    wrist = cameras.get("arm1")
+    if wrist and (wrist["name"] != name or abs(now - wrist["at"]) > 2):
+        wrist = None
+    if wrist and last_frame == str(round(wrist["at"] * 1000)):
+        wrist = dict(name=name, at=wrist["at"])
+    status = {"Connecting": "connecting", "Connected": "connected",
+              "Sign in to RUA Cloud": "auth"}.get(cloud_status, "unavailable")
+    return dict(robot=ROBOT or "Default robot", camera=name, status=status, time=now,
+                arm=arm, wrist=wrist, missing=bool(available and name not in available))
 
 
 class Viewer(SimpleHTTPRequestHandler):
@@ -170,7 +198,8 @@ class Viewer(SimpleHTTPRequestHandler):
         self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        with suppress(BrokenPipeError, ConnectionResetError):
+            self.wfile.write(body)
 
     def do_POST(self):
         host = self.headers.get("Host")
@@ -208,6 +237,19 @@ class Viewer(SimpleHTTPRequestHandler):
         global camera_until
         if self.headers.get("Host") not in ("127.0.0.1:8191", "localhost:8191"):
             return self.send_error(403)
+        if self.path.split("?", 1)[0] in ("/live", "/live/"):
+            return self.respond("text/html; charset=utf-8", (PUBLIC / "live.html").read_bytes())
+        if self.path == "/live/sample":
+            if (self.headers.get("Sec-Fetch-Site") not in (None, "same-origin")
+                    or self.headers.get("X-Table19") != "live"):
+                return self.send_error(403)
+            data = live_sample(self.headers.get("X-Wrist-Frame"))
+            return self.respond("application/json", json.dumps(data, allow_nan=False).encode())
+        if self.path == "/api/scene":
+            return self.respond("application/json", json.dumps({"preview": {"joints": VIEWER_PREVIEW}}).encode())
+        if self.path in ("/wall-view.js", "/canvas-view.js", "/wall-view.css"):
+            kind = "text/css" if self.path.endswith(".css") else "text/javascript"
+            return self.respond(kind, (PUBLIC.parent / self.path[1:]).read_bytes())
         if self.path.split("?", 1)[0] in ("/", "/cameras"):
             return self.respond("text/html; charset=utf-8", (PUBLIC / "cameras.html").read_bytes())
         if match := re.fullmatch(r"/monitor/([1-9][0-9]{0,4})", self.path):
@@ -249,7 +291,7 @@ class Viewer(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def log_request(self, code, size="-"):
-        if self.path not in ("/state", "/camera.jpg", "/analyze") and not self.path.startswith("/monitor/"):
+        if self.path not in ("/state", "/camera.jpg", "/analyze", "/live/sample") and not self.path.startswith("/monitor/"):
             super().log_request(code, size)
 
 
@@ -270,6 +312,7 @@ def start_dashboard(port):
 
 if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1", 8191), Viewer) as server:
+        print("Live robot and wrist camera: http://127.0.0.1:8191/live", flush=True)
         print("Live vision: http://127.0.0.1:8191/cameras?mode=live", flush=True)
         print("Simulation: http://127.0.0.1:8191/cameras", flush=True)
         server.serve_forever()

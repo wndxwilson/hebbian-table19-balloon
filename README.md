@@ -32,11 +32,28 @@ See the [quickstart](docs/quickstart.md) for other commands, including the [cup 
 
 ## Sabotage console
 
-After setup, run `pixi run console --headless` and open [http://127.0.0.1:8801](http://127.0.0.1:8801).
-The first launch downloads the model and Three.js. Choose **Start sabotage run**, then
-**Break the gripper** once the button turns red. **Close-up** shows the jaws. **Top** shows
-the block’s path. Both follow the same local MuJoCo simulation. Omit `--headless` to use
-the separate desktop MuJoCo window.
+After setup, run `pixi run console --headless` in the repository root and open
+[the judge’s page](http://127.0.0.1:8801). The first launch downloads the SO-101 model
+and Three.js. The side camera and the arm model follow the same local MuJoCo simulation.
+This demo uses a yellow block and needs no robot login or OpenAI key.
+
+From a second terminal start the control run. The button stays disabled while the arm
+moves the block to the green square.
+
+```bash
+curl -X POST http://127.0.0.1:8801/api/start -H 'Content-Type: application/json' -d '{"mode":"control"}'
+```
+
+Wait until the run ends, then start a sabotage run.
+
+```bash
+curl -X POST http://127.0.0.1:8801/api/start -H 'Content-Type: application/json' -d '{"mode":"sabotage"}'
+```
+
+When both views are live, press **SABOTAGE GRIPPER** once during the lift. Both views
+keep running. If a view stalls, the button stays disabled until it reconnects.
+Check `curl http://127.0.0.1:8801/api/status` for the run phase and verdict.
+Use `pixi run console` without `--headless` for the separate desktop MuJoCo window.
 
 ## SO-101 viewer
 
@@ -47,7 +64,12 @@ pixi run rua auth login  # Skip if already signed in or only trying Simulation
 pixi run viewer
 ```
 
-Open [http://127.0.0.1:8191](http://127.0.0.1:8191). Click a camera to expand it. Press Esc to exit fullscreen.
+Open [the live robot and wrist camera](http://127.0.0.1:8191/live) on the computer where
+you signed in. This read-only view needs no OpenAI key or USB camera. Each panel shows
+**Live** only while fresh readings arrive. **Reference model** means joint feedback is unavailable.
+
+For the full dashboard open [http://127.0.0.1:8191](http://127.0.0.1:8191).
+Click a camera to expand it. Press Esc to exit fullscreen.
 
 | Mode | What you see |
 | --- | --- |
@@ -57,7 +79,8 @@ Open [http://127.0.0.1:8191](http://127.0.0.1:8191). Click a camera to expand it
 
 The 3D viewer downloads Three.js and the arm model on first use. See [camera setup](docs/wall.md#camera-view).
 
-If your account has multiple robots, run `pixi run rua arms robots` to find the ID.
-Replace `ROBOT_ID` in `RUA_ROBOT=ROBOT_ID pixi run viewer` to start the viewer for that robot.
+Live mode uses `robot.cloud_robot` in `config.toml`. Set the published wrist camera name
+separately in `live_cameras.arm1`. To override the robot for one launch, find its ID
+with `pixi run rua arms robots` and run `RUA_ROBOT=ROBOT_ID pixi run viewer`.
 
 Docs are in [`docs/`](docs/index.md). Rules for AI coding agents are in [`AGENTS.md`](AGENTS.md).

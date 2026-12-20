@@ -1,31 +1,28 @@
-<link rel="stylesheet" href="/wall-view.css">
-<script type="importmap">{"imports":{"three":"/assets/three/build/three.module.js","three/addons/":"/assets/three/examples/jsm/"}}</script>
-<section class="panel" id="stage" aria-labelledby="viewer-title">
-  <canvas id="robot" aria-label="SO-101 simulation. Drag to orbit, scroll to zoom."></canvas>
-  <div class="row viewer-head">
-    <h2 id="viewer-title">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg>
-      SO-101 viewer
-    </h2>
-    <span id="feed" class="chip working">Loading</span>
-    <button id="expand" aria-label="Expand viewer" title="Expand viewer">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
-    </button>
-  </div>
-  <div id="load-text" role="status">Loading SO-101…</div>
-  <div class="viewer-foot">
-    <span class="orbit-tip">Drag to orbit · Scroll to zoom</span>
-    <div class="angles" role="group" aria-label="Camera view">
-      <button data-angle="overview" aria-pressed="true" title="Reset to overview">Overview</button>
-      <button data-angle="close" aria-pressed="false" title="Close-up of the block and gripper">Close-up</button>
-      <button data-angle="top" aria-pressed="false" title="View from above">Top</button>
+<section id="camera" aria-labelledby="camera-title">
+  <header>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 5-3h1v10h-1l-5-3"/></svg>
+    <h1 id="camera-title">Live demo feed</h1>
+    <span class="state" role="status">Connecting</span>
+  </header>
+  <div class="screen">
+    <canvas id="feed" width="1280" height="720" aria-label="Side camera showing the arm, yellow block, wall and green goal" hidden></canvas>
+    <div class="waiting">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M6 21v-8a5 5 0 0 1 5-5h9m24 0h9a5 5 0 0 1 5 5v8m0 22v8a5 5 0 0 1-5 5h-9m-24 0h-9a5 5 0 0 1-5-5v-8"/>
+        <rect x="17" y="22" width="22" height="20" rx="4"/><path d="m39 29 9-5v16l-9-5"/>
+      </svg>
+      <span>Waiting for run</span>
     </div>
   </div>
 </section>
-<script type="module">
-  import('/wall-view.js').then(module => module.startViewer(view)).catch(error => {
-    console.error(error)
-    document.getElementById('load-text').textContent = 'Unable to load the robot. Refresh to try again.'
-    document.getElementById('feed').textContent = 'Offline'
-  })
-</script>
+<section id="arm" aria-labelledby="arm-title">
+  <header>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 21h11M4 21v-3a3 3 0 0 1 6 0v3M5 15l3-8m1 9 3-8m0-4 7 3-.8 3-8-1"/><circle cx="10" cy="6.5" r="2.6"/><path d="m18 10-1 2m-2 5-1.5-3 3-2 4.5 1.5.6 3.5-2 1.5"/></svg>
+    <h2 id="arm-title">Robot arm position</h2>
+    <span class="state" role="status">Loading</span>
+  </header>
+  <div class="screen">
+    <canvas id="robot" aria-label="SO-101 measured arm and gripper position"></canvas>
+    <div class="waiting">Loading SO-101…</div>
+  </div>
+</section>

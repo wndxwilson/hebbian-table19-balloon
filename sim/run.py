@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if sys.platform == "linux":
@@ -47,6 +48,7 @@ if args.initial:
     scene.control(args.initial)
     mujoco.mj_forward(model, data)
 renderers = {}
+camera_state = None
 viewer = None
 preview = None
 
@@ -60,7 +62,7 @@ def image(camera, size=None):
     if (w, h) not in renderers:
         renderers[w, h] = mujoco.Renderer(model, h, w)
     r = renderers[w, h]
-    r.update_scene(camera_snapshot(model, data), camera=camera)
+    r.update_scene(camera_state if camera_state is not None else camera_snapshot(model, data), camera=camera)
     return cv2.cvtColor(r.render(), cv2.COLOR_RGB2BGR)
 
 
@@ -121,10 +123,15 @@ def hud(img):
 
 
 def after_step():
-    global ticks, last, poses
+    global ticks, last, poses, camera_state, rendering
     scene.step(data.time - last)
     last = data.time
-    cameras.serve_pending()
+    if not camera_worker:
+        cameras.serve_pending()
+    elif rendering.done():
+        # Give the spectator a detached snapshot. Never queue ticks behind a slow render.
+        camera_state = camera_snapshot(model, data)
+        rendering = camera_worker.submit(cameras.serve_pending)
     try:
         msg, sender = ctl.recvfrom(65536)
         ctl.sendto(json.dumps(scene.control(json.loads(msg))).encode(), sender)
@@ -159,7 +166,20 @@ for arm, c in configs.items():
         reported_load_percent_per_radian_of_lead=c.reported_load_percent_per_radian_of_lead,
         command_delay_seconds=command_delay_seconds(model, arm),
         step_timeout_seconds=c.sim_plant.reply_timeout_seconds)
-image(FILM)  # compile shaders before real time starts
+# A continuous browser feed must not block physics or fault delivery. Create,
+# use and release its OpenGL contexts on the same thread.
+camera_worker = None
+if poses and not args.viewer and not video:
+    # Keep software rendering below the media proxy's per-image deadline.
+    model.vis.quality.offsamples = 0
+    model.vis.quality.shadowsize = 768
+    camera_worker = ThreadPoolExecutor(max_workers=1)
+    # Warm up each camera size before the first time-limited observation.
+    for name in demo.CAMERAS:
+        rendering = camera_worker.submit(image, name)
+        rendering.result()
+else:
+    image(FILM)  # compile shaders before real time starts
 if args.viewer:
     import mujoco.viewer
 
@@ -192,6 +212,11 @@ finally:
         poses.close()
     if viewer:
         viewer.close()
+    if camera_worker:
+        rendering.result()
+        for renderer in renderers.values():
+            camera_worker.submit(renderer.close).result()
+        camera_worker.shutdown()
     cameras.close()
     if video:
         video.stdin.close()

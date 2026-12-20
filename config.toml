@@ -3,6 +3,7 @@
 
 [robot]
 active_arm = 1       # 1 = left base, 2 = opposite base. Both wrist cameras are present.
+cloud_robot = "host6_robot8"  # Read-only live viewer. RUA_ROBOT overrides this selection.
 
 [live_cameras]
 arm1 = "host6_arm19_wrist"   # RUA Cloud wrist camera
