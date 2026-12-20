@@ -26,7 +26,13 @@
     <p id="notice">Start sends one wrist image and one USB tabletop crop to OpenAI. This viewer cannot move the arm.</p>
     <p id="message" role="status" hidden></p>
   </section>
-  <div id="grid"></div>
+  <div id="grid">
+    <div id="details">
+      <div class="bar"><h2 id="heading">Activity log</h2><p id="model"></p></div>
+      <ol id="liveLog" aria-label="Live activity, newest first" aria-live="polite" hidden></ol>
+      <ol id="log" aria-label="Simulation activity, newest first"></ol>
+    </div>
+  </div>
   <template id="tile">
     <article>
       <h3><span></span><small></small></h3>
@@ -34,10 +40,6 @@
       <p></p>
     </article>
   </template>
-  <div id="details">
-    <div class="bar"><h2 id="heading">Agent activity</h2><p id="model"></p></div>
-    <ol id="log"></ol>
-  </div>
 </main>
 <script type="module" src="/cameras.js"></script>
 </html>

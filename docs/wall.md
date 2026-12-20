@@ -38,6 +38,10 @@ Click inside MuJoCo and press **O** for overhead or **V** for the active wrist. 
    black power bank and green marker and suggests a skill. **Show OpenAI inputs** displays that pair.
    Use **Start again** from the live feeds for another assessment. The viewer cannot move the arm.
 
+The **Activity log** appears beside the live cameras or above them on narrow screens. It shows connection
+changes, requests, camera observations, suggested skills and errors, newest first. The tab keeps up to
+100 live events until you reload the page.
+
 The viewer matches the RUA capture timestamp to the nearest USB frame received on the Mac. It rejects
 frames older than 1.5 seconds or more than 500 ms apart. This is an estimate. The cameras have separate clocks.
 Adjust `[live_cameras]` in `config.toml` and restart the viewer if the setup changes. Use the published
