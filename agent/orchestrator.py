@@ -38,6 +38,9 @@ class Orchestrator:
         title = "Two-arm lift" if L.DUAL else "Red cube to green square"
         self.status.write_text(json.dumps({"headline": f"{source} | {title}", "log": self.log}))
 
+    def reject_scene(self, reason):
+        self.feedback = f"Scene rejected: {reason}. Recheck the object centres in the new overhead view."
+
     async def observe(self, jaw, available):
         if self.client:
             try:
@@ -61,11 +64,12 @@ class Orchestrator:
                 elapsed = time.monotonic() - started
                 self.say(f"OpenAI chose {choice.skill} in {elapsed:.2f}s: {choice.reason}")
                 if choice.skill == "observe":
+                    self.feedback = "New view requested. Locate the cube, wall and goal again."
                     return None, "observe"
                 # The scene could have changed during the network round trip.
                 fresh = await self.rua.image("overhead")
-                return confirm_scene(fresh, choice), choice.skill
-        return find_block(await self.rua.image("overhead")), None
+                return confirm_scene(fresh, choice, reject=self.reject_scene), choice.skill
+        return find_block(await self.rua.image("overhead"), reject=self.reject_scene), None
 
     def plan(self, block, skill, capabilities):
         """Local planning may reject a model choice, but cannot silently substitute a different one."""
@@ -105,6 +109,7 @@ class Orchestrator:
 
     async def step(self):
         """Return True only on a camera-confirmed goal, False after one motion."""
+        # A released cube can be hidden under the hand. Park after motion, never between retries.
         await self.skills.out_of_view()
         for _ in range(MAX_OBSERVATIONS):
             jaw = await self.robot.opening()
@@ -115,8 +120,9 @@ class Orchestrator:
             self.say(f"jaw {jaw:.2f} rad, available: {', '.join(sorted(available))}")
             block, skill = await self.observe(jaw, available)
             if block is None:
-                self.feedback = "New view needed. Locate the cube, wall and goal again."
-            elif max(abs(block[i] - L.GOAL[i]) for i in (0, 1)) < L.CLOSE:
+                self.say(self.feedback)
+                continue
+            if max(abs(block[i] - L.GOAL[i]) for i in (0, 1)) < L.CLOSE:
                 self.say("DONE: the camera sees the cube in the goal")
                 return True
             elif len(self.used) >= MAX_MOVES:

@@ -40,7 +40,8 @@ demos/cups/    the cup demo
   scene.py       the simulated table
   trials.py      scored test builds
 scripts/       build_rua.sh, load_keys.sh
-website/       camera dashboard and 3D arm viewer
+website/       camera dashboard, 3D arm viewer and sabotage console
+  console.py     run the simulator-only judge console on port 8801
   server.py      serve the site and read RUA Cloud feedback
   usb.py         capture the cropped Mac USB camera view for Arm 1
   monitor.py     publish the latest simulated frames and decisions

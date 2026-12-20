@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c0e11">
+<title>Table 19 — Sabotage Console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23f5323e'/%3E%3Cpath d='M14 2 5 14h6l-1 8 9-12h-6z' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/wall-view.css">
+<script type="importmap">{"imports":{"three":"/assets/three/build/three.module.js","three/addons/":"/assets/three/examples/jsm/"}}</script>
+</head>
+<body>
+<main>
+  <!-- viewer -->
+  <div id="launch" hidden>
+    <span role="status">Choose a simulation</span>
+    <button type="button" value="control">Start control</button>
+    <button type="button" value="sabotage">Start sabotage</button>
+  </div>
+  <button type="button" id="break" disabled>
+    <svg viewBox="0 0 28 28" aria-hidden="true">
+      <path class="bolt" d="M16 2 5.5 16h7l-1 10L23 11h-8z"/>
+      <path class="check" d="m4 14 7 7L24 7"/>
+    </svg>
+    <span aria-live="polite">SABOTAGE GRIPPER</span>
+  </button>
+</main>
+<script>
+'use strict'
+let view = null
+let polling = false, refresh = false, timer
+async function poll() {
+  clearTimeout(timer)
+  if (polling) { refresh = true; return }
+  polling = true
+  try {
+    const response = await fetch('/api/status', {cache:'no-store', signal:AbortSignal.timeout(1800)})
+    if (!response.ok) throw Error()
+    view = await response.json()
+  } catch {
+    view = {...view, offline:true, can_break:false}
+  } finally {
+    window.dispatchEvent(new CustomEvent('console-state', {detail:view}))
+    polling = false
+    timer = setTimeout(poll, refresh ? 0 : 350)
+    refresh = false
+  }
+}
+poll()
+</script>
+<script type="module">
+  import('/wall-view.js').then(module => module.startViewer(view, poll)).catch(error => {
+    console.error(error)
+    document.querySelectorAll('.state').forEach(el => el.textContent = 'Reconnecting')
+  })
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c0e11">
+<title>SO-101 · Live monitor</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/wall-view.css">
+<script type="importmap">{"imports":{"three":"/assets/three/build/three.module.js","three/addons/":"/assets/three/examples/jsm/"}}</script>
+<link rel="stylesheet" href="/live.css">
+</head>
+<body>
+<article>
+<div class="top">
+  <div class="brand"><svg viewBox="0 0 40 40" stroke-width="3"><path d="M3 35h25M11 35l-4-19L22 5l10 8-7 8-4-3-6 5 4 12M30 17l5 4-1 5m-7-6 1 5 3 2"/><circle cx="11" cy="17" r="2.6"/></svg>
+  <div><small>SO-101 &nbsp; / &nbsp; RUA CLOUD</small><h1 id="host">Live monitor</h1></div></div>
+  <div class="read"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></svg>Read only</div>
+</div>
+<main>
+<section id="camera">
+ <header><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 5-3h1v10h-1l-5-3"/></svg>
+ <h2>Wrist camera</h2><span class="state" role="status">Connecting</span></header>
+ <div class="screen">
+  <canvas id="feed" aria-label="Live wrist camera" hidden></canvas>
+  <div class="waiting"><svg viewBox="0 0 48 48"><path d="M6 15V9h6m24 0h6v6M6 33v6h6m24 0h6v-6"/><rect x="12" y="17" width="17" height="14" rx="3"/><path d="m29 22 7-4v12l-7-4"/></svg>
+   <span id="message">Waiting for camera</span><small id="detail">Checking RUA Cloud…</small></div>
+ </div>
+ <footer><code id="name">Wrist</code><span id="frame">No frame</span></footer>
+</section>
+<section id="arm">
+ <header><svg viewBox="0 0 24 24"><path d="M2 21h11M4 21v-3a3 3 0 0 1 6 0v3M5 15l3-8m1 9 3-8m0-4 7 3-.8 3-8-1"/><circle cx="10" cy="6.5" r="2.6"/><path d="m18 10-1 2m-2 5-1.5-3 3-2 4.5 1.5.6 3.5-2 1.5"/></svg>
+ <h2>Robot position</h2><span class="state" role="status">Loading</span></header>
+ <div class="screen"><canvas id="robot" aria-label="SO-101 reference model"></canvas><div class="waiting">Loading SO-101…</div></div>
+ <footer><span id="mode">Awaiting joint feedback</span><span id="grip">Gripper &nbsp; —</span></footer>
+</section>
+</main>
+<p id="notice" role="status"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.1"/></svg><span>Connecting to RUA Cloud…</span></p>
+</article>
+<script type="module" src="/live.js"></script>
+</body>
+</html>

@@ -40,6 +40,7 @@ class Sim:
         self.work = Path(work or tempfile.mkdtemp(prefix="sim-", dir="/tmp"))
         self.url = f"http://127.0.0.1:{port}"
         self.processes = []
+        self.previous_robot = None
 
     def __enter__(self):
         # closing the terminal or killing this program must also stop the server and simulator
@@ -68,6 +69,8 @@ class Sim:
         self.processes.append(subprocess.Popen(command, stdout=self.logs[1], stderr=subprocess.STDOUT, cwd=ROOT,
                                                preexec_fn=die_with_parent))
         self.wait(lambda: "simulated arm ready" in (self.work / "sim.log").read_text() and self.answers())
+        # A cloud robot selected for the live viewer doesn't exist on the local server.
+        self.previous_robot = os.environ.pop("RUA_ROBOT", None)
         os.environ["RUA_API_URL"] = self.url
         return self
 
@@ -102,6 +105,8 @@ class Sim:
         raise SystemExit(f"The simulator did not start. See {self.work}/server.log and sim.log")
 
     def __exit__(self, *exc):
+        if self.previous_robot is not None:
+            os.environ["RUA_ROBOT"] = self.previous_robot
         if self.viewer and exc and exc[0] is None:
             print("Close the MuJoCo window to exit.", flush=True)
             (self.work / "finished").touch()

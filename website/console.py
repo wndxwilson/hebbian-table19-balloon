@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -24,6 +25,8 @@ sys.path.insert(0, str(ROOT))
 from demos.wall import layout
 from sim.link import SimLink
 from website.assets import CACHE, prepare
+
+STREAM_TIMEOUT = 2.0
 
 
 def table():
@@ -130,13 +133,24 @@ class Console:
         except FileNotFoundError:
             self.rows = []
 
+    def can_break(self, run):
+        if not run or not run.can_break():
+            return False
+        if self.viewer:
+            return True  # The native MuJoCo window does not use either web stream.
+        cutoff = time.time() - STREAM_TIMEOUT
+        try:
+            return all((run.work / file).stat().st_mtime >= cutoff for file in ("side.jpg", "poses.jsonl"))
+        except OSError:
+            return False
+
     def status(self):
         with self.lock:
             run = self.run
             if run:
                 run.read_status()
             return dict(run_id=run.id if run else None, mode=run.mode if run else None,
-                        phase=run.phase if run else "idle", can_break=bool(run and run.can_break()),
+                        phase=run.phase if run else "idle", can_break=self.can_break(run),
                         break_state=run.break_state if run else "none", headline=run.headline if run else "",
                         log=run.log if run else [], scoreboard=self.rows, unsaved=self.unsaved,
                         verdict=run.result[0] if run and run.result else None,
@@ -161,6 +175,27 @@ class Console:
             cwd=ROOT, env=dict(os.environ, WALL_REPORT_WORK="1", SIM_VIEWER_DATA="0" if self.viewer else "1"),
             stdout=subprocess.PIPE,
             text=True, errors="replace", start_new_session=True)
+
+    def feed(self, run_id):
+        """Read bytes and timestamp from the same inode even as the producer replaces it."""
+        with self.lock:
+            run = self.run
+            if not run or run.id != run_id:
+                return 404, b"", {}
+            work = run.work
+        if not work:
+            return 204, b"", {}
+        try:
+            with (work / "side.jpg").open("rb") as frame:
+                stamp = os.fstat(frame.fileno()).st_mtime_ns
+                jpeg = frame.read()
+        except OSError:
+            return 204, b"", {}
+        with self.lock:
+            if self.run is not run:
+                return 404, b"", {}
+        age = max(0, (time.time_ns() - stamp) // 1_000_000)
+        return 200, jpeg, {"X-Frame-Id": str(stamp), "X-Frame-Age-Ms": str(age)}
 
     def poses(self, run_id, after):
         """Read a bounded tail outside the command lock. Never connect a spectator to the robot."""
@@ -237,7 +272,7 @@ class Console:
             if self.stopping or not run or run.id != run_id:
                 return 409, {"error": "Stale run"}
             run.read_status()
-            if not run.can_break():
+            if not self.can_break(run):
                 return 409, {"error": "Break unavailable"}
             run.break_state = "pending"
             run.before = max(run.log, run.stdout, key=len).copy()
@@ -282,18 +317,21 @@ def compressed(path):
 class Handler(BaseHTTPRequestHandler):
     timeout = 8  # Bound idle browser preconnections during shutdown.
 
-    def respond(self, status, data, kind="text/html", encoded=False, cache=False):
+    def respond(self, status, data, kind="text/html", encoded=False, cache=False, headers=None):
         if not isinstance(data, bytes):
             data, kind = json.dumps(data).encode(), "application/json"
         self.send_response(status)
         self.send_header("Content-Type", kind + ("; charset=utf-8" if kind.startswith("text/") else ""))
-        self.send_header("Content-Length", str(len(data)))
+        if status != 204:
+            self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "private, max-age=86400" if cache else "no-store")
         if cache:
             self.send_header("Vary", "Accept-Encoding")
         if encoded:
             self.send_header("Content-Encoding", "gzip")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         with suppress(BrokenPipeError, ConnectionResetError):
             self.wfile.write(data)
@@ -301,9 +339,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path, query = urlsplit(self.path)[2:4]
         if path == "/":
-            page = (HERE / "index.html").read_bytes()
+            page = (HERE / ("desktop.html" if self.server.console.viewer else "index.html")).read_bytes()
             if not self.server.console.viewer:
-                page = re.sub(rb'    <img alt="" src="data:image/webp;[^>]+>', b'', page)
                 page = page.replace(b'<!-- viewer -->', (HERE / "viewer.html").read_bytes())
             self.respond(200, page)
         elif path == "/api/status":
@@ -312,6 +349,10 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(404, {})
         elif path == "/api/scene":
             self.respond(200, table())
+        elif path == "/api/feed.jpg":
+            run_id = parse_qs(query).get("run", [None])[0]
+            status, jpeg, headers = self.server.console.feed(run_id)
+            self.respond(status, jpeg, "image/jpeg", headers=headers)
         elif path == "/api/poses":
             params = parse_qs(query)
             try:
@@ -352,7 +393,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(404, {})
 
     def log_request(self, code="-", size="-"):
-        if not self.path.startswith(("/api/status", "/api/poses")):
+        if not self.path.startswith(("/api/status", "/api/poses", "/api/feed.jpg")):
             super().log_request(code, size)
 
 
